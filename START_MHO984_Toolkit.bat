@@ -1,19 +1,22 @@
 @echo off
 setlocal
 cd /d "%~dp0"
-
 set "PYEXE="
-if exist ".venv\Scripts\pythonw.exe" set "PYEXE=.venv\Scripts\pythonw.exe"
-if not defined PYEXE if exist ".venv\Scripts\python.exe" set "PYEXE=.venv\Scripts\python.exe"
-if not defined PYEXE where pythonw >nul 2>nul && set "PYEXE=pythonw"
-if not defined PYEXE where python >nul 2>nul && set "PYEXE=python"
-
-if not defined PYEXE (
-  echo Python 3 was not found.
-  echo Install Python 3 from python.org, then run this file again.
-  pause
-  exit /b 1
-)
-
-start "" "%PYEXE%" "%~dp0mho984_toolkit_main.py"
+if exist ".venv\Scripts\python.exe" set "PYEXE=.venv\Scripts\python.exe"
+if defined PYEXE goto :local
+where py >nul 2>nul
+if not errorlevel 1 goto :launcher
+where python >nul 2>nul
+if not errorlevel 1 goto :pathpython
+echo Python 3 was not found. Install Python 3, then run setup_venv.bat.
+pause
+exit /b 1
+:local
+start "MHO984 Toolkit" /min "%PYEXE%" "%~dp0toolkit_launcher.py"
+exit /b 0
+:launcher
+start "MHO984 Toolkit" /min py -3 "%~dp0toolkit_launcher.py"
+exit /b 0
+:pathpython
+start "MHO984 Toolkit" /min python "%~dp0toolkit_launcher.py"
 exit /b 0
