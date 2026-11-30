@@ -57,3 +57,42 @@ jobs:
 
       - name: Analog tail recovery selftest
         run: python tests/analog_tail_selftest.py
+
+      - name: Verify clean release package and Tk startup
+        run: python scripts/verify_release.py
+
+      - name: Record tested environment
+        run: |
+          python -VV > tested-environment.txt
+          python -m pip freeze >> tested-environment.txt
+
+      - name: Upload tested dependency versions
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-python-${{ matrix.python-version }}-environment
+          path: tested-environment.txt
+
+  publish:
+    name: Publish version after Windows checks
+    needs: regression
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish new version and attach verified source package
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION=$(cat VERSION.txt | tr -d '\r\n')
+          TAG="v$VERSION"
+          if gh api "repos/$GH_REPO/git/ref/tags/$TAG" >/dev/null 2>&1; then
+            echo "Tag already exists; preserve existing publication: $TAG"
+            exit 0
+          fi
+          python scripts/package_release.py
+          gh release create "$TAG" dist/*.zip dist/*.sha256 --target "$GITHUB_SHA" --title "MHO984 Compatibility Toolkit $TAG" --notes-file RELEASE_NOTES.md --latest

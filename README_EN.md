@@ -1,8 +1,16 @@
-# Unofficial MHO984 Compatibility Toolkit v0.1.0-beta.10.2
+# Unofficial MHO984 Compatibility Toolkit v0.1.0-beta.10.3
 
 An independent, unofficial Windows toolkit for interoperability with the RIGOL MHO984. The acquisition engine is r12.11e and the Viewer is r13.5. Normal workflows are now launched from one main window.
 
 > This project is not an official RIGOL product and is not affiliated with, endorsed by, or warranted by RIGOL Technologies Co., Ltd. RIGOL and product names belong to their respective owners and are used only to identify the interoperability target.
+
+## beta.10.3: 配布と起動診断の整備 / Packaging and startup diagnostics
+
+- Windows CI成功後に、版番号と一致する新規タグ・配布ZIP・SHA-256を公開します。
+- 起動時の例外を `logs/startup.log`、実際のPython・依存版を `logs/startup_environment.json` に記録します。
+- `py` のみ利用できる環境にも起動BATが対応します。
+- 利用者から2026-11-30に不具合なしとの報告を受けました。個別の性能・異常系試験は未検証のまま明示しています。
+- [検証状況 / Validation](docs/RELEASE_10_3_VALIDATION.md)
 
 ## beta.10.2: アナログ末尾不足への対応
 

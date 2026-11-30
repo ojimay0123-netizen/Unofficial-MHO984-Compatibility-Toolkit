@@ -1,9 +1,17 @@
-# MHO984 Toolkit v0.1.0-beta.10.2 (Unofficial)
+# MHO984 Toolkit v0.1.0-beta.10.3 (Unofficial)
 
 Windows向けの、RIGOL MHO984との互換性を目的とした**独立・非公式**の波形取得／解析ツールです。
 取得エンジン r12.11e と Viewer r13.5 を、通常利用では1つのメイン画面から操作できるよう整理したBeta版です。
 
 > **重要:** 本プロジェクトは RIGOL Technologies Co., Ltd. またはその関連会社による公式製品ではなく、提携・承認・保証を受けたものでもありません。RIGOLおよび製品名は各権利者に帰属します。名称は互換性の対象を識別するためにのみ使用しています。
+
+## beta.10.3: 配布と起動診断の整備 / Packaging and startup diagnostics
+
+- Windows CI成功後に、版番号と一致する新規タグ・配布ZIP・SHA-256を公開します。
+- 起動時の例外を `logs/startup.log`、実際のPython・依存版を `logs/startup_environment.json` に記録します。
+- `py` のみ利用できる環境にも起動BATが対応します。
+- 利用者から2026-11-30に不具合なしとの報告を受けました。個別の性能・異常系試験は未検証のまま明示しています。
+- [検証状況 / Validation](docs/RELEASE_10_3_VALIDATION.md)
 
 ## beta.10.2: アナログ末尾不足への対応
 

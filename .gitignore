@@ -6,3 +6,6 @@ viewer_r9_runtime.log
 MHO984_LAN_INBOX/
 mho984_*/
 *_diagnostics_redacted.zip
+
+logs/
+dist/

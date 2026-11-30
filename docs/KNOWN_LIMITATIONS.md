@@ -33,6 +33,10 @@ beta.9はFTP SIZEが成長中の間、容量と観測速度に応じて待機を
 - アナログfloat32のみ・最終レコードのみ・不足率1%以下・サンプル境界整列・ヘッダー差との整合を確認し、時間軸が一致するCHを共通の有効先頭範囲へ短縮します。
 - 補間・ゼロ埋めは行いません。ログ、`INCOMPLETE_ANALOG_WARNING.txt`、JSONに不完全データとして記録します。元BINは変更しません。
 - CLIの`--strict-bin`で、宣言サイズと異なる不完全末尾を拒否できます。
-- 2026-11-15、利用者から今回の実BINおよびWindows実機でr12.7iの新版動作確認完了が報告されました。取得途中の保存という原因は未確定です。詳細は[実機記録](docs/BETA10_1_VALIDATION.md)を参照してください。
+- 2026-11-15、利用者から今回の実BINおよびWindows実機でr12.7iの新版動作確認完了が報告されました。取得途中の保存という原因は未確定です。詳細は[実機記録](BETA10_1_VALIDATION.md)を参照してください。
 
 Recovery cannot distinguish acquisition-in-progress saving from transfer/save loss or detect arbitrary missing bytes inside a payload. LA and larger/unaligned tail loss remain rejected. This changes decoding, not scope STOP/save sequencing.
+
+## beta.10.3 検証状況
+
+利用者から2026-11-30に不具合なしとリリース依頼の報告がありました。個別試験の追加測定値は未提供です。自動試験と実機報告を区別した状況は [RELEASE_10_3_VALIDATION.md](RELEASE_10_3_VALIDATION.md) を参照してください。
