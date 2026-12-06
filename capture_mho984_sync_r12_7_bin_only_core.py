@@ -4663,6 +4663,15 @@ def main() -> None:
 
         print("")
         print("========== SINGLE ACQUISITION ==========")
+        try:
+            scale = float(scpi_query_line(sock, ":TIMebase:MAIN:SCALe?"))
+            if math.isfinite(scale) and scale > 0:
+                write_json(dataset_dir / "scope_display.json", {
+                    "scale_s_per_div": scale, "horizontal_divisions": 10,
+                    "trigger_reference_s": 0.0,
+                })
+        except (OSError, ValueError, RuntimeError) as exc:
+            warnings.append(f"Scope display scale unavailable: {exc}")
         acquisition_result = acquire_single_record(
             sock,
             dataset_dir / "acquisition_log.json",
