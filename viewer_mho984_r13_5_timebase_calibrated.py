@@ -790,6 +790,20 @@ def _load_optional_json(path: Path):
         return None
 
 
+def initial_scope_xlim(folder, full):
+    from math import isfinite
+    try:
+        data = json.loads((resolve_dataset_root(Path(folder)) / "scope_display.json").read_text(encoding="utf-8"))
+        scale = float(data["scale_s_per_div"])
+        center = float(data["trigger_reference_s"])
+        half = scale * float(data["horizontal_divisions"]) / 2
+        if half > 0 and isfinite(half) and full[0] <= center <= full[1]:
+            return (center - half, center + half)
+    except (OSError, ValueError, TypeError, KeyError, OverflowError):
+        pass
+    return full
+
+
 def resolve_dataset_root(folder: Path) -> Path:
     """新旧レイアウトのどちらでもデータセットルートを返す。"""
     folder = Path(folder)
@@ -6554,6 +6568,7 @@ class App(tk.Tk):
             return
 
         self.dataset_dir = folder
+        self._initial_scope_pending = True
 
         self.analog_list = analog
         self.digital_list = digital
@@ -7421,9 +7436,11 @@ class App(tk.Tk):
             and self.axes_all
         ):
 
-            self.axes_all[0].set_xlim(
-                *self.full_xlim
-            )
+            limits = self.full_xlim
+            if getattr(self, "_initial_scope_pending", False):
+                limits = initial_scope_xlim(self.dataset_dir, limits)
+                self._initial_scope_pending = False
+            self.axes_all[0].set_xlim(*limits)
 
         self.shade_unavailable_digital_ranges(
             digital_items
