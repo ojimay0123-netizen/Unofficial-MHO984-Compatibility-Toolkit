@@ -2,7 +2,7 @@
 
 **保存済みBINをPCで開く／LAN経由で波形取得／アナログ＋デジタルを同じ画面で解析。**
 
-[English](README_EN.md) · **[Windows向け配布ZIPをダウンロード（beta.10.3）](https://api.github.com/repos/ojimay0123-netizen/Unofficial-MHO984-Compatibility-Toolkit/releases/assets/810405183)** · [SHA-256](https://api.github.com/repos/ojimay0123-netizen/Unofficial-MHO984-Compatibility-Toolkit/releases/assets/810405180) · [リリース一覧](https://github.com/ojimay0123-netizen/Unofficial-MHO984-Compatibility-Toolkit/releases)
+[English](README_EN.md) · **[Windows向け配布ZIPをダウンロード（beta.10.3）](https://github.com/ojimay0123-netizen/Unofficial-MHO984-Compatibility-Toolkit/releases/download/v0.1.0-beta.10.3/Unofficial_MHO984_Compatibility_Toolkit_v0.1.0-beta.10.3.zip)** · [SHA-256](https://github.com/ojimay0123-netizen/Unofficial-MHO984-Compatibility-Toolkit/releases/download/v0.1.0-beta.10.3/Unofficial_MHO984_Compatibility_Toolkit_v0.1.0-beta.10.3.zip.sha256) · [リリース一覧](https://github.com/ojimay0123-netizen/Unofficial-MHO984-Compatibility-Toolkit/releases)
 
 [![MHO984 Toolkit Viewer：アナログ波形・チャンネル選択・測定カーソル](docs/images/viewer-beta7.webp)](docs/images/viewer-beta7.webp)
 
