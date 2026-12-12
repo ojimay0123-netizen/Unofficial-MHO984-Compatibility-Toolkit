@@ -2,7 +2,7 @@
 
 **Open saved Memory BIN files, acquire over LAN, and inspect analog and digital waveforms together.**
 
-[日本語](README.md) · **[Download Windows ZIP (beta.10.3)](https://api.github.com/repos/ojimay0123-netizen/Unofficial-MHO984-Compatibility-Toolkit/releases/assets/810405183)** · [SHA-256](https://api.github.com/repos/ojimay0123-netizen/Unofficial-MHO984-Compatibility-Toolkit/releases/assets/810405180) · [All releases](https://github.com/ojimay0123-netizen/Unofficial-MHO984-Compatibility-Toolkit/releases)
+[日本語](README.md) · **[Download Windows ZIP (beta.10.3)](https://github.com/ojimay0123-netizen/Unofficial-MHO984-Compatibility-Toolkit/releases/download/v0.1.0-beta.10.3/Unofficial_MHO984_Compatibility_Toolkit_v0.1.0-beta.10.3.zip)** · [SHA-256](https://github.com/ojimay0123-netizen/Unofficial-MHO984-Compatibility-Toolkit/releases/download/v0.1.0-beta.10.3/Unofficial_MHO984_Compatibility_Toolkit_v0.1.0-beta.10.3.zip.sha256) · [All releases](https://github.com/ojimay0123-netizen/Unofficial-MHO984-Compatibility-Toolkit/releases)
 
 [![MHO984 Toolkit Viewer with analog waveforms, channel controls and measurement cursors](docs/images/viewer-beta7.webp)](docs/images/viewer-beta7.webp)
 
