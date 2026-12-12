@@ -1,44 +1,41 @@
-# Unofficial MHO984 Compatibility Toolkit v0.1.0-beta.10.3
+# MHO984 Toolkit — View and analyze RIGOL MHO984 waveforms on Windows
 
-An independent, unofficial Windows toolkit for interoperability with the RIGOL MHO984. The acquisition engine is r12.11e and the Viewer is r13.5. Normal workflows are now launched from one main window.
+**Open saved Memory BIN files, acquire over LAN, and inspect analog and digital waveforms together.**
 
-> This project is not an official RIGOL product and is not affiliated with, endorsed by, or warranted by RIGOL Technologies Co., Ltd. RIGOL and product names belong to their respective owners and are used only to identify the interoperability target.
+[日本語](README.md) · **[Download Windows ZIP (beta.10.3)](https://github.com/ojimay0123-netizen/Unofficial-MHO984-Compatibility-Toolkit/releases/download/v0.1.0-beta.10.3/Unofficial_MHO984_Compatibility_Toolkit_v0.1.0-beta.10.3.zip)** · [SHA-256](https://github.com/ojimay0123-netizen/Unofficial-MHO984-Compatibility-Toolkit/releases/download/v0.1.0-beta.10.3/Unofficial_MHO984_Compatibility_Toolkit_v0.1.0-beta.10.3.zip.sha256) · [All releases](https://github.com/ojimay0123-netizen/Unofficial-MHO984-Compatibility-Toolkit/releases)
 
-## beta.10.3: 配布と起動診断の整備 / Packaging and startup diagnostics
+[![MHO984 Toolkit Viewer with analog waveforms, channel controls and measurement cursors](docs/images/viewer-beta7.webp)](docs/images/viewer-beta7.webp)
 
-- Windows CI成功後に、版番号と一致する新規タグ・配布ZIP・SHA-256を公開します。
-- 起動時の例外を `logs/startup.log`、実際のPython・依存版を `logs/startup_environment.json` に記録します。
-- `py` のみ利用できる環境にも起動BATが対応します。
-- 利用者から2026-11-30に不具合なしとの報告を受けました。個別の性能・異常系試験は未検証のまま明示しています。
-- [検証状況 / Validation](docs/RELEASE_10_3_VALIDATION.md)
+*Existing Viewer screenshot from beta.7; some controls may differ in the current version.*
 
-## beta.10.2: アナログ末尾不足への対応
+## What can I use it for?
 
-- 保存済みBINをメイン画面から開く際、条件を満たす末尾不足を自動救出します。
-- アナログfloat32のみ・最終レコードのみ・不足率1%以下・サンプル境界整列・ヘッダー差との整合を確認し、時間軸が一致するCHを共通の有効先頭範囲へ短縮します。
-- 補間・ゼロ埋めは行いません。ログ、`INCOMPLETE_ANALOG_WARNING.txt`、JSONに不完全データとして記録します。元BINは変更しません。
-- CLIの`--strict-bin`で、宣言サイズと異なる不完全末尾を拒否できます。
-- 2026-11-15、利用者から今回の実BINおよびWindows実機でr12.7iの新版動作確認完了が報告されました。取得途中の保存という原因は未確定です。詳細は[実機記録](docs/BETA10_1_VALIDATION.md)を参照してください。
+- **Open a saved MHO984 Memory waveform BIN on your PC** without connecting to an oscilloscope.
+- **Inspect analog CH1–CH4 and digital D0–D15 together**, when those channels are present in the BIN.
+- **Acquire over LAN** through one workflow: save on the scope, transfer via FTP, decode, and open Viewer.
+- **Analyze captured signals** with zoom, pan, measurement cursors, and UART / I2C / SPI / LIN / Classic CAN decoding.
 
-## beta.10: acquisition hardening / 取得処理の改善
+Free, open-source software under the MIT license. This is a **Windows Python source distribution**; Python is not bundled. The GUI is primarily in Japanese; this guide includes the matching button labels.
 
-- RG03 BIN入力をmmap化し、全ファイル読込によるメモリ増加を低減。
-- Memory BINを`dataset/memory`へ直接保存し、重複コピーを削減。
-- RG03構造検証と最大3回のFTP再確認・再取得を追加。
-- 診断ZIPから`protocol_overlays`を既定で除外。
-- 中止時にCTRL_BREAK/SIGINTで終了を要求してから、必要時のみ強制終了。
-- デコーダとViewerの構文不具合を修正。Windows Python 3.11 / 3.13 / 3.14 CIを追加。
+> Independent and unofficial; not affiliated with or endorsed by RIGOL. Hardware operation has been reported on MHO984 within the documented test scope. MHO934/MHO954 are unverified and rejected by online acquisition. See [supported models](docs/SUPPORTED_MODELS.md) and [known limitations](docs/KNOWN_LIMITATIONS.md).
 
-Windows CI passed for the tested beta.10 implementation. The maintainer reported beta.10 checking complete and authorized publication on 2026-10-18; detailed hardware conditions were not supplied with that confirmation.
+## Download and open your first waveform
 
-## Screenshot
+1. Download the **named Windows ZIP** and checksum above, verify SHA-256, and extract all files. Use the packaged asset rather than GitHub's automatically generated “Source code” archive.
+2. Install Python 3 with Tkinter, then run `setup_venv.bat` in the extracted folder. Initial setup needs Internet access to download dependencies.
+3. Run `START_MHO984_Toolkit.bat`. Choose **保存済みBINを開く** (“Open saved BIN”) and select your Memory waveform BIN. Offline viewing needs no scope IP or LAN connection.
 
-[![MHO984 Toolkit Viewer](docs/images/viewer-beta7.webp)](docs/images/viewer-beta7.webp)
+**No BIN available?** Download the [17 KB synthetic demo and follow the walkthrough](examples/README.md#english). You can try waveform viewing without an instrument. The demo is generated data, not a hardware capture or a performance/accuracy test.
 
-*Viewer example showing Analog waveforms, channel controls, protocol overlays, zoom/pan, and measurement cursors in one window.*
+For full setup and LAN acquisition, see [Installation](docs/INSTALLATION.md#english-quick-start). For startup problems, see [Troubleshooting](docs/TROUBLESHOOTING.md).
 
-**Download the latest beta:** [GitHub Releases](https://github.com/ojimay0123-netizen/Unofficial-MHO984-Compatibility-Toolkit/releases)
+## Feedback
 
+[Report success, problems, or feature requests in Issues](https://github.com/ojimay0123-netizen/Unofficial-MHO984-Compatibility-Toolkit/issues). Include toolkit version, Windows/Python versions, scope model/Firmware, and steps. Review logs for private information before sharing them.
+
+[Hardware validation](docs/HARDWARE_VALIDATION.md) · [Release validation](docs/RELEASE_10_3_VALIDATION.md) · [Known limitations](docs/KNOWN_LIMITATIONS.md)
+
+---
 
 ## Installation and verification
 
@@ -76,8 +73,37 @@ The bundled +2.091228967 ppm digital timebase value is an empirical relative-ali
 
 ## Release status
 
+The current packaged release is **v0.1.0-beta.10.3**. The following describes the beta.10 hardware-validation scope.
+
 `v0.1.0-beta.10` is an **MHO984 validated / community testing beta**. beta.9 adds firmware-save compatibility and capacity-aware dynamic FTP SIZE waiting for large Memory BIN captures; successful acquisition has been reported on a RIGOL loaner/demo MHO984 with the 500 Mpts storage depth option. Protocol results are convenience analysis only and are not conformance certification. CAN FD is not implemented.
 
+
+## Update details
+
+### beta.10.3: Packaging and startup diagnostics
+
+- Version-matched release ZIP and SHA-256 are published after Windows CI succeeds.
+- Startup exceptions are recorded in `logs/startup.log`; Python and dependency versions are recorded in `logs/startup_environment.json`.
+- Launchers support systems where only `py` is available.
+- A user reported no problems on 2026-11-30. Individual performance and failure-path tests remain unverified; see [validation](docs/RELEASE_10_3_VALIDATION.md).
+
+### beta.10.2: Incomplete analog-tail handling
+
+- Narrowly validated final-record float32 analog shortfalls of at most 1% can be recovered.
+- Channels with matching timebases are shortened to their common valid prefix. No interpolation or zero padding is applied; the source BIN is unchanged.
+- Warnings and metadata identify incomplete data. `--strict-bin` rejects a source-length mismatch.
+- Windows/real-BIN success with r12.7i was reported on 2026-11-15. The cause of the short tail is unconfirmed; see [hardware notes](docs/BETA10_1_VALIDATION.md).
+
+### beta.10: Acquisition hardening
+
+- Memory-mapped BIN input reduces duplicate whole-file allocations.
+- Direct download to `dataset/memory` removes a redundant copy.
+- Structural validation and up to three FTP attempts were added.
+- Diagnostic ZIPs exclude protocol overlays by default.
+- Abort requests graceful shutdown before forced termination.
+- Syntax fixes and Windows Python 3.11 / 3.13 / 3.14 CI were added.
+
+Windows CI passed for the tested beta.10 implementation. The maintainer reported beta.10 checking complete on 2026-10-18; detailed hardware conditions were not supplied.
 
 ## beta.5: Viewer protocol bands
 

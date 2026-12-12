@@ -30,6 +30,10 @@ setupは `py -3` を優先し、なければPATH上の `python` を使います�
 .\.venv\Scripts\python.exe -m pip freeze
 ```
 
+## 実機なしで表示を試す
+
+[合成サンプルと体験手順](../examples/README.md)を使用できます。サンプルはmainに追加された17 KBのデモで、公開済みbeta.10.3 ZIPには含まれません。別途ダウンロードし、「保存済みBINを開く」で選択してください。実測データではありません。
+
 ## LAN準備と取得
 
 本体のLAN設定画面でIPv4を確認します。PCから到達できる信頼済みLANを使用し、必要なAnalogチャンネル、LA/POD、しきい値、トリガ条件を本体で準備します。
@@ -63,7 +67,7 @@ mainの文書更新は公開済みタグやRelease ZIPへ自動反映されま�
 
 ## English quick start
 
-Install Python 3 with Tkinter, venv and pip; exact validated Windows/Python/package versions are not yet recorded. Prefer 64-bit Python for large captures. Download the named beta.10 ZIP and matching checksum from Releases, compare SHA-256, fully extract to a writable local folder, run setup_venv.bat until “Setup complete”, then START_MHO984_Toolkit.bat. Setup needs package-download connectivity and prefers py -3. Configure scope IPv4 and PC storage. SCPI defaults to TCP 5555; FTP uses TCP 21 plus a data connection. The scope remains stopped after acquisition. Timeout defaults to 30 seconds (range 1–3600); Force is explicit and does not prove the original trigger condition occurred. Main documentation updates do not replace the published tag or ZIP.
+Install Python 3 with Tkinter, venv and pip; exact validated Windows/Python/package versions are not yet recorded. Prefer 64-bit Python for large captures. Download the named beta.10.3 ZIP and matching checksum from Releases, compare SHA-256, fully extract to a writable local folder, run setup_venv.bat until “Setup complete”, then START_MHO984_Toolkit.bat. Setup needs package-download connectivity and prefers py -3. Configure scope IPv4 and PC storage. SCPI defaults to TCP 5555; FTP uses TCP 21 plus a data connection. The scope remains stopped after acquisition. Timeout defaults to 30 seconds (range 1–3600); Force is explicit and does not prove the original trigger condition occurred. Main documentation updates do not replace the published tag or ZIP.
 
 ## 起動ログと環境記録（beta.10.3）
 

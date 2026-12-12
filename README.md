@@ -1,45 +1,41 @@
-# MHO984 Toolkit v0.1.0-beta.10.3 (Unofficial)
+# MHO984 Toolkit — RIGOL MHO984の波形をWindowsで表示・解析
 
-Windows向けの、RIGOL MHO984との互換性を目的とした**独立・非公式**の波形取得／解析ツールです。
-取得エンジン r12.11e と Viewer r13.5 を、通常利用では1つのメイン画面から操作できるよう整理したBeta版です。
+**保存済みBINをPCで開く／LAN経由で波形取得／アナログ＋デジタルを同じ画面で解析。**
 
-> **重要:** 本プロジェクトは RIGOL Technologies Co., Ltd. またはその関連会社による公式製品ではなく、提携・承認・保証を受けたものでもありません。RIGOLおよび製品名は各権利者に帰属します。名称は互換性の対象を識別するためにのみ使用しています。
+[English](README_EN.md) · **[Windows向け配布ZIPをダウンロード（beta.10.3）](https://github.com/ojimay0123-netizen/Unofficial-MHO984-Compatibility-Toolkit/releases/download/v0.1.0-beta.10.3/Unofficial_MHO984_Compatibility_Toolkit_v0.1.0-beta.10.3.zip)** · [SHA-256](https://github.com/ojimay0123-netizen/Unofficial-MHO984-Compatibility-Toolkit/releases/download/v0.1.0-beta.10.3/Unofficial_MHO984_Compatibility_Toolkit_v0.1.0-beta.10.3.zip.sha256) · [リリース一覧](https://github.com/ojimay0123-netizen/Unofficial-MHO984-Compatibility-Toolkit/releases)
 
-## beta.10.3: 配布と起動診断の整備 / Packaging and startup diagnostics
+[![MHO984 Toolkit Viewer：アナログ波形・チャンネル選択・測定カーソル](docs/images/viewer-beta7.webp)](docs/images/viewer-beta7.webp)
 
-- Windows CI成功後に、版番号と一致する新規タグ・配布ZIP・SHA-256を公開します。
-- 起動時の例外を `logs/startup.log`、実際のPython・依存版を `logs/startup_environment.json` に記録します。
-- `py` のみ利用できる環境にも起動BATが対応します。
-- 利用者から2026-11-30に不具合なしとの報告を受けました。個別の性能・異常系試験は未検証のまま明示しています。
-- [検証状況 / Validation](docs/RELEASE_10_3_VALIDATION.md)
+*既存のViewer表示例（beta.7）。最新版の画面と一部異なる場合があります。*
 
-## beta.10.2: アナログ末尾不足への対応
+## こんな用途に
 
-- 保存済みBINをメイン画面から開く際、条件を満たす末尾不足を自動救出します。
-- アナログfloat32のみ・最終レコードのみ・不足率1%以下・サンプル境界整列・ヘッダー差との整合を確認し、時間軸が一致するCHを共通の有効先頭範囲へ短縮します。
-- 補間・ゼロ埋めは行いません。ログ、`INCOMPLETE_ANALOG_WARNING.txt`、JSONに不完全データとして記録します。元BINは変更しません。
-- CLIの`--strict-bin`で、宣言サイズと異なる不完全末尾を拒否できます。
-- 2026-11-15、利用者から今回の実BINおよびWindows実機でr12.7iの新版動作確認完了が報告されました。取得途中の保存という原因は未確定です。詳細は[実機記録](docs/BETA10_1_VALIDATION.md)を参照してください。
+- **本体で保存したMemory waveform BINをPCで確認**：オシロと接続せずに開き、ズーム・パン・カーソル測定。
+- **アナログとデジタルをまとめて解析**：BINに含まれるCH1〜CH4とD0〜D15を同じ時間軸に表示。
+- **LAN経由で取得して、そのまま表示**：本体への保存・FTP転送・デコード・Viewer起動を統合画面から実行。
+- **通信信号の内容を調べる**：UART／I2C／SPI／LIN／CAN Classicなどの解析と結果出力。
 
-## beta.10: acquisition hardening / 取得処理の改善
+MITライセンスの無料・オープンソースソフトウェアです。**Windows向けPythonソース配布**で、Pythonは同梱しません。GUIの案内は主に日本語です。
 
-- RG03 BIN入力をmmap化し、全ファイル読込によるメモリ増加を低減。
-- Memory BINを`dataset/memory`へ直接保存し、重複コピーを削減。
-- RG03構造検証と最大3回のFTP再確認・再取得を追加。
-- 診断ZIPから`protocol_overlays`を既定で除外。
-- 中止時にCTRL_BREAK/SIGINTで終了を要求してから、必要時のみ強制終了。
-- デコーダとViewerの構文不具合を修正。Windows Python 3.11 / 3.13 / 3.14 CIを追加。
+> 独立・非公式の互換ツールです。RIGOLによる公式製品・承認品ではありません。MHO984で実機確認済みですが、全条件の動作を保証するものではありません。MHO934／MHO954は未検証で、オンライン取得は対象外です。[対応機種と制限](docs/SUPPORTED_MODELS.md)
 
-Windows CI passed for the tested beta.10 implementation. The maintainer reported beta.10 checking complete and authorized publication on 2026-10-18; detailed hardware conditions were not supplied with that confirmation.
+## ダウンロードから最初の表示まで
 
-## スクリーンショット
+1. 上の**配布ZIP**とSHA-256を取得し、[インストール手順](docs/INSTALLATION.md)に従って確認・展開します。Releasesの自動生成「Source code」とは別のファイルです。
+2. Python 3（Tkinter付き）を準備し、展開先の `setup_venv.bat` を実行します。初回は依存ライブラリのダウンロードが必要です。
+3. `START_MHO984_Toolkit.bat` を起動し、**「保存済みBINを開く」**でMemory waveform BINを選びます。オフライン表示にはIP設定・本体接続は不要です。
 
-[![MHO984 Toolkit Viewer](docs/images/viewer-beta7.webp)](docs/images/viewer-beta7.webp)
+**手元にBINがない方へ：** [約17 KBの合成サンプルと体験手順](examples/README.md)を用意しました。実機なしで、表示・ズーム・カーソル操作を試せます。実測データではなく、機器の精度・性能の検証には使えません。
 
-*Viewer表示例。Analog波形、チャンネル選択、プロトコル帯、ズーム／パン／カーソル操作を1つの画面で扱えます。*
+LAN取得を使う場合は、[LAN準備](docs/INSTALLATION.md#lan準備と取得)を済ませて本体IPを設定してください。起動に困った場合は[障害切り分け](docs/TROUBLESHOOTING.md)を参照してください。
 
-**最新版のダウンロード:** [GitHub Releases](https://github.com/ojimay0123-netizen/Unofficial-MHO984-Compatibility-Toolkit/releases)
+## 動作報告・質問
 
+[Issues](https://github.com/ojimay0123-netizen/Unofficial-MHO984-Compatibility-Toolkit/issues)で、成功報告・不具合・改善案を受け付けています。版番号、Windows／Pythonの版、型番、Firmware、操作内容を添えてください。ログの共有前には個人情報を確認してください。
+
+[既知の制限](docs/KNOWN_LIMITATIONS.md) · [実機確認手順](docs/HARDWARE_VALIDATION.md) · [最新配布版の検証状況](docs/RELEASE_10_3_VALIDATION.md)
+
+---
 
 ## 対応状況
 
@@ -168,14 +164,47 @@ Viewerの初期値は **Raw** です。
 
 ## Release status
 
+現在の配布版は **v0.1.0-beta.10.3** です。[リリース一覧](https://github.com/ojimay0123-netizen/Unofficial-MHO984-Compatibility-Toolkit/releases)を参照してください。以下はbeta.10時点の実機確認範囲です。
+
 `v0.1.0-beta.10` は **MHO984 validated / community testing beta** です。Firmware更新後の遅延FTP公開と大容量Memory BINに対する容量依存の動的待機を追加し、500 Mpts storage depth option搭載のRIGOL貸出デモMHO984で実機取得成功が報告されています。
 
 
-## beta.5: Viewerプロトコル帯
+## 更新履歴・実装の詳細
+
+## beta.10.3: 配布と起動診断の整備 / Packaging and startup diagnostics
+
+- Windows CI成功後に、版番号と一致する新規タグ・配布ZIP・SHA-256を公開します。
+- 起動時の例外を `logs/startup.log`、実際のPython・依存版を `logs/startup_environment.json` に記録します。
+- `py` のみ利用できる環境にも起動BATが対応します。
+- 利用者から2026-11-30に不具合なしとの報告を受けました。個別の性能・異常系試験は未検証のまま明示しています。
+- [検証状況 / Validation](docs/RELEASE_10_3_VALIDATION.md)
+
+## beta.10.2: アナログ末尾不足への対応
+
+- 保存済みBINをメイン画面から開く際、条件を満たす末尾不足を自動救出します。
+- アナログfloat32のみ・最終レコードのみ・不足率1%以下・サンプル境界整列・ヘッダー差との整合を確認し、時間軸が一致するCHを共通の有効先頭範囲へ短縮します。
+- 補間・ゼロ埋めは行いません。ログ、`INCOMPLETE_ANALOG_WARNING.txt`、JSONに不完全データとして記録します。元BINは変更しません。
+- CLIの`--strict-bin`で、宣言サイズと異なる不完全末尾を拒否できます。
+- 2026-11-15、利用者から今回の実BINおよびWindows実機でr12.7iの新版動作確認完了が報告されました。取得途中の保存という原因は未確定です。詳細は[実機記録](docs/BETA10_1_VALIDATION.md)を参照してください。
+
+## beta.10: acquisition hardening / 取得処理の改善
+
+- RG03 BIN入力をmmap化し、全ファイル読込によるメモリ増加を低減。
+- Memory BINを`dataset/memory`へ直接保存し、重複コピーを削減。
+- RG03構造検証と最大3回のFTP再確認・再取得を追加。
+- 診断ZIPから`protocol_overlays`を既定で除外。
+- 中止時にCTRL_BREAK/SIGINTで終了を要求してから、必要時のみ強制終了。
+- デコーダとViewerの構文不具合を修正。Windows Python 3.11 / 3.13 / 3.14 CIを追加。
+
+Windows CI passed for the tested beta.10 implementation. The maintainer reported beta.10 checking complete and authorized publication on 2026-10-18; detailed hardware conditions were not supplied with that confirmation.
+
+## 過去の機能追加
+
+### beta.5: Viewerプロトコル帯
 
 Protocol Analyzerでデコードした結果を、元のViewer波形へ直接重ねられます。デコード後の自動反映が既定でONです。Viewerの「プロトコル帯」タブから表示ON/OFF、透明度、ラベル密度、再読込、クリアを操作できます。帯はイベント種別ごとに色分けされ、デコードエラーは赤系で表示されます。波形BIN自体は変更しません。
 
-## beta.6: Viewer GUI とマウス操作
+### beta.6: Viewer GUI とマウス操作
 
 - Viewer右ペインを「波形・表示 / カーソル / 自動測定 / プロトコル / 同期確認 / データ情報 / 診断」の順に整理しました。
 - カーソル線の近く（約8px）へマウスを移動するとポインタが左右移動表示へ変わり、そのまま左ドラッグでA～Zカーソルを直接移動できます。
