@@ -10,6 +10,10 @@
 4. 保存先に独立した `dslogic_...` データセットを作成し、Viewerを開きます。
 5. 同じ画面の **最後のデータをプロトコル解析** で既存の解析機能を利用できます。
 
+実機なしで試す場合は、同梱の `examples/dslogic_SYNTHETIC_1MHz.dsl` を選択できます。
+これは10 MHzサンプリング相当の合成波形で、実測値ではありません。
+ソースのみの場合は `python examples/generate_dslogic_demo.py` で生成してください。
+
 `.dsl` はDSViewのロジック形式header version 2/3に対応します。通常の全範囲保存を使ってください。
 `L-<物理CH番号>/<ブロック番号>` を読み、CH0～CH15をD0～D15へ対応させます。
 CH8だけを保存した場合もD8として扱い、D0へ詰め直しません。
@@ -32,13 +36,13 @@ DSLの `trigger pos` がサンプル範囲内の場合はそこを0秒とし、�
 
 ## USB直接取得
 
-**専用ネイティブヘルパーが必要です。標準sigrok-cli対応を前提にしていません。**
+**専用ネイティブヘルパーが必要です。試験用配布ZIPにはWindows x64版を同梱します。標準sigrok-cli対応を前提にしていません。**
 メーカーのlibsigrok4DSLを別プロセスへリンクし、Toolkitから起動します。
 DSViewの通常配布EXEへ外部APIがあるとは仮定していません。
 
 1. 公式DSViewを導入し、DSView単体でU3Pro16の取得を確認します。
 2. DSViewを終了します。同時に同じUSB機器を開くことはできません。
-3. 以下の手順または検証用CIでビルドした `dslogic_capture.exe` をDLLと同じフォルダに置きます。
+3. 試験用配布ZIPは `native_dslogic/build/dslogic_capture.exe` と依存DLLを同梱しています。ソースだけを取得した場合は以下の手順または検証用CIでビルドしてください。
 4. ToolkitのDSLogic画面でヘルパーEXEとDSViewの `res` フォルダを指定します。メーカーの読込処理に合わせ、resは英数字のパス（例 `C:/DSView/res`）に置いてください。
    `DSLogicU3Pro16.bin` があるフォルダです。
    ファームウェアは同梱せず、既存の公式DSView環境のものを使用します。
@@ -78,7 +82,10 @@ Python側の独立した読み込み・表示連携はMITです。
 - CSV秒単位・列対応、USB cross64変換、既存Viewer・解析への接続：自動試験。
 - 破損、時刻逆転、NaN、チャンネル重複、イベント上限、中止後の後片付け：自動試験。
 - 偽ヘルパーによるプロセス起動～変換：自動試験。実際のUSB試験ではありません。
-- WindowsネイティブビルドとGUI起動：CIの実行結果に記録します。
+- Windows x64ネイティブビルド・依存DLLだけでの起動・Python 3.13でのDSLogic画面起動：CI成功。
+  https://github.com/ojimay0123-netizen/Unofficial-MHO984-Compatibility-Toolkit/actions/runs/52779834839
+- 既存Windows Python 3.11 / 3.13 / 3.14の回帰試験・クリーン展開起動：CI成功。
+  https://github.com/ojimay0123-netizen/Unofficial-MHO984-Compatibility-Toolkit/actions/runs/52779381068
 - **U3Pro16実機取得、Windows USBドライバーとの互換性、実際のDSView保存ファイル：未検証。**
 - MHO984アナログ波形との自動重ね合わせ・共通トリガ同期：未実装。
 - MHO984用の既存ppm補正はDSLogicデータへ適用しません。

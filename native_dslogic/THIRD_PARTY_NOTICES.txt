@@ -1,0 +1,43 @@
+DSLogic acquisition helper — experimental Windows x64 build
+
+This executable links DreamSourceLab libsigrok4DSL. It and the complete
+corresponding helper/backend source in source/ are GPL-3.0-or-later.
+Upstream revision: 2e9e2c8e726df4ef5687d39b83d4f797cc44b574.
+GPL text: source/upstream/COPYING and source/upstream/libsigrok4DSL/COPYING.
+The Python Toolkit components remain MIT. No vendor firmware is included.
+
+Unmodified dynamically linked DLLs (MSYS2 UCRT64 packages):
+libglib-2.0-0.dll: GLib 2.90.3-2, LGPL-2.1-or-later.
+libintl-8.dll: gettext-runtime 1.0-2, LGPL-2.1-or-later.
+libiconv-2.dll: libiconv 1.19.1-1, LGPL-2.1-or-later.
+libusb-1.0.dll: libusb 1.0.30-1, LGPL-2.1-or-later.
+libpcre2-8-0.dll: PCRE2 10.50-2, BSD-3-Clause.
+libwinpthread-1.dll: winpthreads 14.0.0.r861.g1ab7bf398-1, permissive; see COPYING.
+libz-1.dll: zlib 1.4-4, zlib license.
+License texts are in licenses/. Copyright notices are preserved there and
+in the upstream source. DLLs may be replaced with interface-compatible builds;
+no technical restriction on debugging or reverse engineering LGPL components
+for modifying these libraries is imposed by this package.
+
+Equivalent source/build recipes and MSYS2 patches for the exact packages:
+https://repo.msys2.org/mingw/sources/mingw-w64-glib2-2.90.3-2.src.tar.zst
+https://repo.msys2.org/mingw/sources/mingw-w64-gettext-1.0-2.src.tar.zst
+https://repo.msys2.org/mingw/sources/mingw-w64-libiconv-1.19.1-1.src.tar.zst
+https://repo.msys2.org/mingw/sources/mingw-w64-libusb-1.0.30-1.src.tar.zst
+https://repo.msys2.org/mingw/sources/mingw-w64-pcre2-10.50-2.src.tar.zst
+https://repo.msys2.org/mingw/sources/mingw-w64-winpthreads-14.0.0.r861.g1ab7bf398-1.src.tar.zst
+https://repo.msys2.org/mingw/sources/mingw-w64-zlib-1.4-4.src.tar.zst
+Upstream repositories and original release sources are identified by those
+source packages (PKGBUILD/source checksums):
+https://github.com/msys2/MINGW-packages
+https://gitlab.gnome.org/GNOME/glib
+https://www.gnu.org/software/gettext/
+https://www.gnu.org/software/libiconv/
+https://github.com/libusb/libusb
+https://github.com/PCRE2Project/pcre2
+https://github.com/mingw-w64/mingw-w64
+https://github.com/madler/zlib
+
+The full installed package version list is build-packages.txt.
+Build and dependency-load verification:
+https://github.com/ojimay0123-netizen/Unofficial-MHO984-Compatibility-Toolkit/actions/runs/52779834839

@@ -56,6 +56,8 @@ jobs:
           cp -r upstream-dsview/libsigrok4DSL upstream-dsview/common native-package/source/upstream/
           cp upstream-dsview/CMakeLists.txt upstream-dsview/COPYING native-package/source/upstream/
           cp docs/DSLOGIC.md native-package/
+          cp native_dslogic/THIRD_PARTY_NOTICES.txt native-package/
+          cp -r /ucrt64/share/licenses native-package/licenses
           pacman -Q > native-package/build-packages.txt
           test -f native-package/dslogic_capture.exe
       - name: Verify packaged executable loads without MSYS2 in PATH

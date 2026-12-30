@@ -38,7 +38,9 @@ class Window(tk.Tk):
         box = ttk.Frame(self, padding=14)
         box.pack(fill='both', expand=True)
         ttk.Label(box, text='DSViewの保存波形を読み込み、ToolkitのViewer・プロトコル解析で表示します。').grid(row=0, column=0, columnspan=3, sticky='w', pady=5)
-        ttk.Label(box, text='USB直接取得は専用ヘルパーのビルドが必要です。Windows・実機での動作は未検証です。', foreground='#a05000').grid(row=1, column=0, columnspan=3, sticky='w', pady=5)
+        helper_ready = Path(self.fields['helper'].get()).is_file()
+        notice = 'USBヘルパー同梱版です。U3Pro16本体との取得は実機未検証です。' if helper_ready else 'USB直接取得はビルド済み専用ヘルパーが必要です。U3Pro16本体との取得は実機未検証です。'
+        ttk.Label(box, text=notice, foreground='#a05000').grid(row=1, column=0, columnspan=3, sticky='w', pady=5)
         labels = [('base', 'データ保存先'), ('helper', 'USB取得ヘルパー'), ('resources', 'DSViewのresフォルダ'),
                   ('rate', 'サンプルレート'), ('samples', 'サンプル数（64の倍数）'),
                   ('threshold', '入力しきい値 [V]'), ('timeout', '取得タイムアウト [秒]')]
