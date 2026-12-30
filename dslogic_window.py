@@ -64,7 +64,7 @@ class Window(tk.Tk):
         ttk.Button(box, text='最後のデータをプロトコル解析', command=self.open_protocol).grid(row=13, column=0, columnspan=2, sticky='w', pady=8)
         box.columnconfigure(1, weight=1)
         self.protocol('WM_DELETE_WINDOW', self.close_window)
-        self.after(100, self.poll)
+        self.poll_id = self.after(100, self.poll)
 
     def browse(self, key):
         if self.busy:
@@ -117,6 +117,7 @@ class Window(tk.Tk):
                                       samples=samples, threshold=threshold, timeout=timeout, cancel=self.cancel))
 
     def poll(self):
+        self.poll_id = None
         try:
             ok, result = self.result_queue.get_nowait()
             self.busy = False
@@ -136,7 +137,7 @@ class Window(tk.Tk):
         if self.closing and not self.busy:
             self.destroy()
         else:
-            self.after(100, self.poll)
+            self.poll_id = self.after(100, self.poll)
 
     def view(self):
         if self.dataset:
@@ -150,6 +151,9 @@ class Window(tk.Tk):
         self.closing = True
         self.cancel.set()
         if not self.busy:
+            if self.poll_id is not None:
+                self.after_cancel(self.poll_id)
+                self.poll_id = None
             self.destroy()
 
 
