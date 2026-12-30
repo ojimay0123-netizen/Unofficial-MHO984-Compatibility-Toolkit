@@ -1,0 +1,64 @@
+name: DSLogic experimental validation
+on:
+  push:
+    branches: ['dslogic-u3pro16-*']
+  pull_request:
+    paths: ['dslogic*.py', 'native_dslogic/**', 'tests/dslogic*', '.github/workflows/dslogic.yml']
+permissions:
+  contents: read
+jobs:
+  windows-python:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -m pip install -r requirements.txt
+      - run: python tests/dslogic_selftest.py
+      - run: python tests/dslogic_gui_smoke.py
+  native-windows:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: DreamSourceLab/DSView
+          ref: 2e9e2c8e726df4ef5687d39b83d4f797cc44b574
+          path: upstream-dsview
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-cmake
+            mingw-w64-x86_64-ninja
+            mingw-w64-x86_64-pkgconf
+            mingw-w64-x86_64-glib2
+            mingw-w64-x86_64-libusb
+            mingw-w64-x86_64-zlib
+      - name: Build manufacturer backend and isolated bridge
+        shell: msys2 {0}
+        run: |
+          cmake -S native_dslogic -B native_dslogic/build -G Ninja -DDSVIEW_SOURCE="$PWD/upstream-dsview" -DCMAKE_BUILD_TYPE=Release
+          cmake --build native_dslogic/build
+      - name: Package bridge and corresponding source
+        shell: msys2 {0}
+        run: |
+          mkdir -p native-package/source/upstream
+          cp native_dslogic/build/dslogic_capture.exe native-package/
+          ldd native_dslogic/build/dslogic_capture.exe | awk '/\/mingw64\/bin\// {print $3}' | xargs -r -I '{}' cp '{}' native-package/
+          cp native_dslogic/dslogic_capture.c native_dslogic/CMakeLists.txt native-package/source/
+          cp -r upstream-dsview/libsigrok4DSL upstream-dsview/common native-package/source/upstream/
+          cp upstream-dsview/CMakeLists.txt upstream-dsview/COPYING native-package/source/upstream/
+          cp docs/DSLOGIC.md native-package/
+          pacman -Q > native-package/build-packages.txt
+          test -f native-package/dslogic_capture.exe
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dslogic-u3pro16-native-windows-experimental
+          path: native-package/
+          retention-days: 30

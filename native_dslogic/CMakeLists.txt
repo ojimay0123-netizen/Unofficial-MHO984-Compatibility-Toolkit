@@ -1,0 +1,32 @@
+cmake_minimum_required(VERSION 3.16)
+project(dslogic_capture C)
+set(CMAKE_C_STANDARD 99)
+set(DSVIEW_SOURCE "" CACHE PATH "DreamSourceLab DSView source checkout")
+if(NOT EXISTS "${DSVIEW_SOURCE}/libsigrok4DSL/lib_main.c")
+  message(FATAL_ERROR "Set -DDSVIEW_SOURCE to a DSView source checkout")
+endif()
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(DEPS REQUIRED IMPORTED_TARGET glib-2.0 libusb-1.0 zlib)
+find_package(Threads REQUIRED)
+# Use the source manifest from the pinned upstream checkout, without its Qt GUI.
+file(READ "${DSVIEW_SOURCE}/CMakeLists.txt" UPSTREAM_CMAKE)
+string(REGEX MATCH "set\\(libsigrok4DSL_SOURCES([^\\)]+)\\)" MATCHED "${UPSTREAM_CMAKE}")
+if(NOT MATCHED)
+  message(FATAL_ERROR "Unsupported DSView source manifest")
+endif()
+set(SOURCE_TEXT "${CMAKE_MATCH_1}")
+string(REGEX MATCHALL "libsigrok4DSL/[a-zA-Z0-9_/]+\\.c" BACKEND_SOURCES "${SOURCE_TEXT}")
+list(TRANSFORM BACKEND_SOURCES PREPEND "${DSVIEW_SOURCE}/")
+add_executable(dslogic_capture dslogic_capture.c ${BACKEND_SOURCES}
+  "${DSVIEW_SOURCE}/common/minizip/zip.c"
+  "${DSVIEW_SOURCE}/common/minizip/unzip.c"
+  "${DSVIEW_SOURCE}/common/minizip/ioapi.c"
+  "${DSVIEW_SOURCE}/common/log/xlog.c")
+target_include_directories(dslogic_capture PRIVATE "${DSVIEW_SOURCE}/libsigrok4DSL" "${DSVIEW_SOURCE}/common")
+target_link_libraries(dslogic_capture PRIVATE PkgConfig::DEPS Threads::Threads)
+target_compile_definitions(dslogic_capture PRIVATE _DEFAULT_SOURCE)
+if(WIN32)
+  target_link_libraries(dslogic_capture PRIVATE ws2_32)
+else()
+  target_link_libraries(dslogic_capture PRIVATE m)
+endif()

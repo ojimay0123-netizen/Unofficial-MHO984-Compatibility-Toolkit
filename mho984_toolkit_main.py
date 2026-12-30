@@ -236,6 +236,7 @@ class MainApp(tk.Tk):
         file_menu = tk.Menu(menubar, tearoff=False)
         file_menu.add_command(label="オシロから波形取得", command=self.acquire_from_scope, accelerator="Ctrl+A")
         file_menu.add_command(label="保存済みBINを開く", command=self.open_memory_bin, accelerator="Ctrl+B")
+        file_menu.add_command(label="DSLogic取得・DSView読み込み（試験版）", command=self.open_dslogic)
         file_menu.add_command(label="既存データセットを開く", command=self.open_dataset, accelerator="Ctrl+O")
         file_menu.add_command(label="プロトコル解析", command=self.open_protocol_analyzer, accelerator="Ctrl+P")
         file_menu.add_separator()
@@ -307,6 +308,7 @@ class MainApp(tk.Tk):
         self.dataset_btn.grid(row=0, column=2, sticky="nsew", padx=6, ipady=14)
         self.protocol_btn = ttk.Button(action_frame, text="プロトコル\n解析", command=self.open_protocol_analyzer)
         self.protocol_btn.grid(row=0, column=3, sticky="nsew", padx=(6, 0), ipady=14)
+        ttk.Button(action_frame, text="DSLogic U3Pro16：USB取得・DSView保存データ読み込み（試験版）", command=self.open_dslogic).grid(row=1, column=0, columnspan=4, sticky="ew", pady=(8, 0))
 
         info = ttk.LabelFrame(outer, text="動作モード", padding=10)
         info.pack(fill="x")
@@ -544,6 +546,15 @@ class MainApp(tk.Tk):
             f"作業フォルダ: {dataset}",
             parent=self,
         )
+
+    def open_dslogic(self):
+        if self.busy or not self._ensure_runtime_dependencies():
+            return
+        try:
+            subprocess.Popen([find_python_for_child_processes(), str(SCRIPT_DIR / "dslogic_window.py"),
+                              "--base-dir", self.settings.get("base_dir", str(DEFAULT_BASE_DIR))], cwd=str(SCRIPT_DIR))
+        except Exception as exc:
+            messagebox.showerror("DSLogic起動エラー", str(exc), parent=self)
 
     def open_dataset(self):
         if self.busy:
