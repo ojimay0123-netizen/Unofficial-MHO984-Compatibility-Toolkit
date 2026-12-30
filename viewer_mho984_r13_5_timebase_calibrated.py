@@ -1073,6 +1073,9 @@ def load_digital_events(
 
     mode_text = str(calibration_mode).strip()
     corrected = mode_text.lower() not in ("raw", "生", "未補正")
+    acquisition = dataset_metadata.get("acquisition")
+    if corrected and isinstance(acquisition, dict) and "dslogic" in acquisition:
+        raise ValueError("DSLogicデータにはMHO984用の時間軸補正を適用できません。Rawを選択してください。")
     calibration_ppm = float(calibration_ppm)
     calibration_reference_s = float(calibration_reference_s)
     if not np.isfinite(calibration_ppm):
@@ -1231,7 +1234,10 @@ def discover_channels(folder: Path):
                 events_path = root / csv_rel
 
             if events_path.exists():
+                available = digital_manifest.get("available_channels", [f"D{i}" for i in range(16)])
                 for n in range(16):
+                    if f"D{n}" not in available:
+                        continue
                     digital.append(
                         (f"D{n}", events_path, None)
                     )

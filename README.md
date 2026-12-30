@@ -1,5 +1,9 @@
 # MHO984 Toolkit — RIGOL MHO984の波形をWindowsで表示・解析
 
+> **DSLogic試験用ブランチ：0.1.0-beta.10.3-dslogic.1**
+> DSViewのDSL/CSV読み込みと、U3Pro16のUSB直接取得を追加しています。
+> 正式リリースではありません。[試し方・対応範囲・実機未検証事項](docs/DSLOGIC.md)を確認してください。
+
 **保存済みBINをPCで開く／LAN経由で波形取得／アナログ＋デジタルを同じ画面で解析。**
 
 [English](README_EN.md) · **[Windows向け配布ZIPをダウンロード（beta.10.3）](https://github.com/ojimay0123-netizen/Unofficial-MHO984-Compatibility-Toolkit/releases/download/v0.1.0-beta.10.3/Unofficial_MHO984_Compatibility_Toolkit_v0.1.0-beta.10.3.zip)** · [SHA-256](https://github.com/ojimay0123-netizen/Unofficial-MHO984-Compatibility-Toolkit/releases/download/v0.1.0-beta.10.3/Unofficial_MHO984_Compatibility_Toolkit_v0.1.0-beta.10.3.zip.sha256) · [リリース一覧](https://github.com/ojimay0123-netizen/Unofficial-MHO984-Compatibility-Toolkit/releases)
@@ -224,4 +228,5 @@ Protocol Analyzerでデコードした結果を、元のViewer波形へ直接重
 ### beta.7: SINGLE取得タイムアウト処理
 
 `START_MHO984_Toolkit.bat` の統合GUIから取得した場合、SINGLEが設定時間内にSTOPへ到達しなくても直ちに例外終了せず、**今回だけForce Trigger / さらに待つ / 中止**を選択できます。CLI/ヘッドレス実行は従来どおり安全側で中止します。待機時間は「設定 → 接続・保存先」から変更できます。
+
 
