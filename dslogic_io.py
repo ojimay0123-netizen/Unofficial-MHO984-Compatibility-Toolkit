@@ -272,6 +272,7 @@ def convert(source, base_dir, *, cancel=None, cross_metadata=None):
         if cross_metadata is not None:
             (stage / 'memory').mkdir()
             shutil.copyfile(source, stage / 'memory/usb_cross64.bin')
+        check_cancel(cancel)
         final = base / ('dslogic_' + time.strftime('%Y%m%d_%H%M%S') + '_' + stage.name[-8:])
         stage.rename(final)
         return final
@@ -293,7 +294,9 @@ def capture(helper, resource_dir, base_dir, *, rate=10000000, samples=1000000,
     if not helper.is_file():
         raise ValueError('USB取得ヘルパーがありません。docs/DSLOGIC.mdのビルド手順が必要です。')
     resource_dir = Path(resource_dir).resolve()
-    for name in ('DSLogicU3Pro16.fw', 'DSLogicU3Pro16.bin'):
+    if not str(resource_dir).isascii():
+        raise ValueError('メーカー側の読み込み処理に合わせ、DSViewのresは英数字のパスを指定してください（例 C:/DSView/res）。')
+    for name in ('DSLogicU3Pro16.bin',):
         if not (resource_dir / name).is_file():
             raise ValueError(f'DSViewのリソースフォルダに{name}がありません。')
     with tempfile.TemporaryDirectory(prefix='dslogic_usb_') as temp:
@@ -326,7 +329,12 @@ def capture(helper, resource_dir, base_dir, *, rate=10000000, samples=1000000,
         check_cancel(cancel)
         if proc.returncode != 0 or stopping_at is not None:
             detail = (temp / 'helper.log').read_text(encoding='utf-8', errors='replace')[-4000:]
-            raise RuntimeError(f'USB取得に失敗しました (exit={proc.returncode})。\n{detail}')
+            logs = Path(base_dir) / 'logs'
+            logs.mkdir(parents=True, exist_ok=True)
+            with tempfile.NamedTemporaryFile(prefix='dslogic_usb_', suffix='.log', dir=logs, delete=False) as saved:
+                saved.write((temp / 'helper.log').read_bytes())
+                log_path = saved.name
+            raise RuntimeError(f'USB取得に失敗しました (exit={proc.returncode})。\nログ: {log_path}\n{detail}')
         metadata = json.loads(raw.with_suffix('.json').read_text(encoding='utf-8'))
         if metadata.get('complete') is not True or metadata.get('device') != 'DSLogic U3Pro16':
             raise ValueError('USB取得完了または対象機種を確認できません。')

@@ -83,7 +83,7 @@ class DSLogicTests(unittest.TestCase):
         times, bus, _ = viewer.load_digital_events(ds / 'digital/digital_events.bin')
         np.testing.assert_allclose(times, [0, 1e-6, 2e-6])
         np.testing.assert_array_equal(bus, [1, 256, 32768])
-        info = json.loads((ds / 'acquisition.json').read_text())['dslogic']
+        info = json.loads((ds / 'acquisition.json').read_text(encoding='utf-8'))['dslogic']
         self.assertIsNone(info['samplerate_hz'])
         self.assertIsNone(info['sample_count'])
 

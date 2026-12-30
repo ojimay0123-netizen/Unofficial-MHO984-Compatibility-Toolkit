@@ -3,6 +3,7 @@ on:
   push:
     branches: ['dslogic-u3pro16-*']
   pull_request:
+    types: [opened, reopened]
     paths: ['dslogic*.py', 'native_dslogic/**', 'tests/dslogic*', '.github/workflows/dslogic.yml']
 permissions:
   contents: read
@@ -30,16 +31,16 @@ jobs:
           path: upstream-dsview
       - uses: msys2/setup-msys2@v2
         with:
-          msystem: MINGW64
+          msystem: UCRT64
           update: true
           install: >-
-            mingw-w64-x86_64-gcc
-            mingw-w64-x86_64-cmake
-            mingw-w64-x86_64-ninja
-            mingw-w64-x86_64-pkgconf
-            mingw-w64-x86_64-glib2
-            mingw-w64-x86_64-libusb
-            mingw-w64-x86_64-zlib
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-glib2
+            mingw-w64-ucrt-x86_64-libusb
+            mingw-w64-ucrt-x86_64-zlib
       - name: Build manufacturer backend and isolated bridge
         shell: msys2 {0}
         run: |
@@ -50,13 +51,19 @@ jobs:
         run: |
           mkdir -p native-package/source/upstream
           cp native_dslogic/build/dslogic_capture.exe native-package/
-          ldd native_dslogic/build/dslogic_capture.exe | awk '/\/mingw64\/bin\// {print $3}' | xargs -r -I '{}' cp '{}' native-package/
+          ldd native_dslogic/build/dslogic_capture.exe | awk '/\/ucrt64\/bin\// {print $3}' | xargs -r -I '{}' cp '{}' native-package/
           cp native_dslogic/dslogic_capture.c native_dslogic/CMakeLists.txt native-package/source/
           cp -r upstream-dsview/libsigrok4DSL upstream-dsview/common native-package/source/upstream/
           cp upstream-dsview/CMakeLists.txt upstream-dsview/COPYING native-package/source/upstream/
           cp docs/DSLOGIC.md native-package/
           pacman -Q > native-package/build-packages.txt
           test -f native-package/dslogic_capture.exe
+      - name: Verify packaged executable loads without MSYS2 in PATH
+        shell: pwsh
+        run: |
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          & ./native-package/dslogic_capture.exe --version
+          if ($LASTEXITCODE -ne 0) { throw "Packaged helper did not start" }
       - uses: actions/upload-artifact@v4
         with:
           name: dslogic-u3pro16-native-windows-experimental

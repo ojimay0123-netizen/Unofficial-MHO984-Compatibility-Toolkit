@@ -39,8 +39,8 @@ DSViewの通常配布EXEへ外部APIがあるとは仮定していません。
 1. 公式DSViewを導入し、DSView単体でU3Pro16の取得を確認します。
 2. DSViewを終了します。同時に同じUSB機器を開くことはできません。
 3. 以下の手順または検証用CIでビルドした `dslogic_capture.exe` をDLLと同じフォルダに置きます。
-4. ToolkitのDSLogic画面でヘルパーEXEとDSViewの `res` フォルダを指定します。
-   `DSLogicU3Pro16.fw` と `DSLogicU3Pro16.bin` があるフォルダです。
+4. ToolkitのDSLogic画面でヘルパーEXEとDSViewの `res` フォルダを指定します。メーカーの読込処理に合わせ、resは英数字のパス（例 `C:/DSView/res`）に置いてください。
+   `DSLogicU3Pro16.bin` があるフォルダです。
    ファームウェアは同梱せず、既存の公式DSView環境のものを使用します。
 5. 初回は10 MHz・1,000,000サンプル・適切なしきい値で **USBから直接取得** を押します。
 
@@ -53,19 +53,19 @@ USBドライバーの自動入れ替えは行いません。
 
 ## ヘルパーのビルド
 
-WindowsではMSYS2のMINGW64環境を使います。MSYS2シェルで以下を実行してください。
+WindowsではMSYS2のUCRT64環境を使います。MSYS2シェルで以下を実行してください。
 ToolkitフォルダとDSViewソースフォルダは別にします。
 
 ```bash
-pacman -S --needed git mingw-w64-x86_64-gcc mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja mingw-w64-x86_64-pkgconf mingw-w64-x86_64-glib2 mingw-w64-x86_64-libusb mingw-w64-x86_64-zlib
+pacman -S --needed git mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-cmake mingw-w64-ucrt-x86_64-ninja mingw-w64-ucrt-x86_64-pkgconf mingw-w64-ucrt-x86_64-glib2 mingw-w64-ucrt-x86_64-libusb mingw-w64-ucrt-x86_64-zlib
 git clone https://github.com/DreamSourceLab/DSView.git DSView-source
 git -C DSView-source checkout 2e9e2c8e726df4ef5687d39b83d4f797cc44b574
 cmake -S native_dslogic -B native_dslogic/build -G Ninja -DDSVIEW_SOURCE="$(pwd)/DSView-source" -DCMAKE_BUILD_TYPE=Release
 cmake --build native_dslogic/build
 ```
 
-MINGW64シェル外で実行する場合は、`ldd native_dslogic/build/dslogic_capture.exe` に出る
-MINGW64の依存DLLをEXEと同じフォルダに配置します。WindowsシステムDLLはコピー不要です。
+UCRT64シェル外で実行する場合は、`ldd native_dslogic/build/dslogic_capture.exe` に出る
+UCRT64の依存DLLをEXEと同じフォルダに配置します。WindowsシステムDLLはコピー不要です。
 Linuxはglib-2.0/libusb-1.0/zlibの開発用パッケージとCMakeを使う同様の構成です。
 ヘルパーのCコードとリンク後の実行物はGPL-3.0-or-laterとして扱います。
 Python側の独立した読み込み・表示連携はMITです。

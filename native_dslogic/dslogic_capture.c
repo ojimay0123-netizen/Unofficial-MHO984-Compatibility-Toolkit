@@ -4,6 +4,7 @@
  */
 #include <libsigrok.h>
 #include <glib.h>
+#include <glib/gstdio.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
@@ -11,6 +12,7 @@
 #include <string.h>
 #include <signal.h>
 #include <math.h>
+#include <wchar.h>
 
 static FILE *raw_file;
 static uint64_t raw_bytes;
@@ -65,7 +67,11 @@ static uint64_t parse_integer(const char *text) {
     uint64_t result = strtoull(text, &end, 10);
     return end && !*end ? result : 0;
 }
-int main(int argc, char **argv) {
+static int run(int argc, char **argv) {
+    if (argc == 2 && !strcmp(argv[1], "--version")) {
+        puts("dslogic_capture experimental 1; DSView 2e9e2c8e726df4ef5687d39b83d4f797cc44b574");
+        return 0;
+    }
     if (argc != 8) {
         fprintf(stderr, "usage: dslogic_capture RESOURCE_DIR RAW_FILE RATE SAMPLES THRESHOLD TIMEOUT STOP_FILE\n");
         return 2;
@@ -120,7 +126,7 @@ int main(int argc, char **argv) {
         fprintf(stderr, "Capture settings readback mismatch.\n"); goto cleanup;
     }
     if (ds_trigger_reset() != SR_OK || ds_trigger_set_en(FALSE) != SR_OK) goto cleanup;
-    raw_file = fopen(argv[2], "wb");
+    raw_file = g_fopen(argv[2], "wb");
     if (!raw_file) goto cleanup;
     ds_set_event_callback(on_event);
     ds_set_datafeed_callback(on_data);
@@ -142,7 +148,7 @@ int main(int argc, char **argv) {
     }
     if (fclose(raw_file) != 0) { raw_file = NULL; goto cleanup; }
     raw_file = NULL;
-    FILE *meta = fopen(meta_path, "wb");
+    FILE *meta = g_fopen(meta_path, "wb");
     if (!meta) goto cleanup;
     int written = fprintf(meta, "{\"complete\":true,\"device\":\"DSLogic U3Pro16\","
         "\"samplerate_hz\":%" PRIu64 ",\"sample_count\":%" PRIu64 ","
@@ -158,6 +164,21 @@ cleanup:
     }
     g_free(devices);
     if (raw_file) fclose(raw_file);
-    if (result) { remove(argv[2]); remove(meta_path); }
+    if (result) { g_remove(argv[2]); g_remove(meta_path); }
     return result;
 }
+
+#ifdef _WIN32
+int wmain(int argc, wchar_t **wide_argv) {
+    char **argv = g_new0(char *, argc + 1);
+    for (int i = 0; i < argc; i++) {
+        argv[i] = g_utf16_to_utf8((const gunichar2 *)wide_argv[i], -1, NULL, NULL, NULL);
+        if (!argv[i]) { g_strfreev(argv); return 2; }
+    }
+    int result = run(argc, argv);
+    g_strfreev(argv);
+    return result;
+}
+#else
+int main(int argc, char **argv) { return run(argc, argv); }
+#endif
