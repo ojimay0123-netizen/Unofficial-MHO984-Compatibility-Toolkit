@@ -15,6 +15,9 @@ jobs:
           repository: DreamSourceLab/DSView
           ref: 2e9e2c8e726df4ef5687d39b83d4f797cc44b574
           path: dsview
+      - name: Build standalone user interface
+        shell: pwsh
+        run: ./U3Direct/build.ps1 -OutDir package -WithTests
       - uses: msys2/setup-msys2@v2
         with:
           msystem: UCRT64
@@ -33,10 +36,13 @@ jobs:
           set -euo pipefail
           cmake -S U3Direct -B build -G Ninja -DDSVIEW_SOURCE="$PWD/dsview" -DCMAKE_BUILD_TYPE=Release
           cmake --build build
+          cmake -S U3Direct -B offline -G Ninja -DDSVIEW_SOURCE="$PWD/dsview" -DU3_TEST_USB=ON -DCMAKE_BUILD_TYPE=Release
+          cmake --build offline
           mkdir -p package/usb package/source/upstream
           cp build/u3usb.exe package/usb/
+          cp offline/mock_usb.exe package/usb/
           ldd build/u3usb.exe | awk '/\/ucrt64\/bin\// {print $3}' | xargs -r -I '{}' cp '{}' package/usb/
-          cp U3Direct/u3usb.c U3Direct/CMakeLists.txt package/source/
+          cp U3Direct/* package/source/
           cp -r dsview/libsigrok4DSL dsview/common package/source/upstream/
           cp dsview/CMakeLists.txt dsview/COPYING package/source/upstream/
           cp -r /ucrt64/share/licenses package/licenses
@@ -54,6 +60,20 @@ jobs:
           & ./package/usb/u3usb.exe --capture 10000000 65536 1500
           if ($LASTEXITCODE -ne 11 -or (Test-Path 'cross64.raw')) { throw 'Phantom capture' }
           exit 0
+      - name: Test real GUI using simulated hardware
+        shell: pwsh
+        run: |
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          & ./package/Tests.exe ./package/usb/mock_usb.exe
+          if ($LASTEXITCODE -ne 0) { throw 'End-to-end tests failed' }
+          Remove-Item ./package/Tests.exe, ./package/usb/mock_usb.exe
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ui-check
+          path: '*.png'
+          if-no-files-found: ignore
+          retention-days: 1
       - uses: actions/upload-artifact@v4
         with:
           name: u3-direct-usb
