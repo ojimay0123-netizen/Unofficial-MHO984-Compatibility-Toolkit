@@ -1,0 +1,61 @@
+name: U3 Direct Windows
+on:
+  push:
+    branches: ['u3pro16-direct-win']
+permissions:
+  contents: read
+jobs:
+  usb:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: DreamSourceLab/DSView
+          ref: 2e9e2c8e726df4ef5687d39b83d4f797cc44b574
+          path: dsview
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-cmake
+            mingw-w64-ucrt-x86_64-ninja
+            mingw-w64-ucrt-x86_64-pkgconf
+            mingw-w64-ucrt-x86_64-glib2
+            mingw-w64-ucrt-x86_64-libusb
+            mingw-w64-ucrt-x86_64-zlib
+      - name: Build and collect Windows dependencies
+        shell: msys2 {0}
+        run: |
+          set -euo pipefail
+          cmake -S U3Direct -B build -G Ninja -DDSVIEW_SOURCE="$PWD/dsview" -DCMAKE_BUILD_TYPE=Release
+          cmake --build build
+          mkdir -p package/usb package/source/upstream
+          cp build/u3usb.exe package/usb/
+          ldd build/u3usb.exe | awk '/\/ucrt64\/bin\// {print $3}' | xargs -r -I '{}' cp '{}' package/usb/
+          cp U3Direct/u3usb.c U3Direct/CMakeLists.txt package/source/
+          cp -r dsview/libsigrok4DSL dsview/common package/source/upstream/
+          cp dsview/CMakeLists.txt dsview/COPYING package/source/upstream/
+          cp -r /ucrt64/share/licenses package/licenses
+          pacman -Q > package/build-packages.txt
+      - name: Validate Win64 profiles, USB frame reader and device absence
+        shell: pwsh
+        run: |
+          $env:PATH = "$env:SystemRoot\System32;$env:SystemRoot"
+          & ./package/usb/u3usb.exe --self-test
+          if ($LASTEXITCODE -ne 0) { throw 'USB offline self-test failed' }
+          & ./package/usb/u3usb.exe --probe
+          if ($LASTEXITCODE -ne 11) { throw 'Expected no device' }
+          & ./package/usb/u3usb.exe --capture 10000000 1000000 1500
+          if ($LASTEXITCODE -ne 2) { throw 'Unaligned sample count was accepted' }
+          & ./package/usb/u3usb.exe --capture 10000000 65536 1500
+          if ($LASTEXITCODE -ne 11 -or (Test-Path 'cross64.raw')) { throw 'Phantom capture' }
+          exit 0
+      - uses: actions/upload-artifact@v4
+        with:
+          name: u3-direct-usb
+          path: package/
+          retention-days: 7
