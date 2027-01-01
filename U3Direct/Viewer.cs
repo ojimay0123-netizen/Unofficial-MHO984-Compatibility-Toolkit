@@ -59,7 +59,7 @@ internal sealed class TraceCanvas : Control {
     }
     int X(int index) {return Axis+(int)Math.Round((index-Start)*(double)PlotWidth/(Span-1));}
     protected override void OnMouseWheel(MouseEventArgs e) {
-        Zoom(e.Delta>0?.5:2,(e.X-Axis)/(double)PlotWidth);
+        Zoom(e.Delta>0 ? 0.5 : 2,(e.X-Axis)/(double)PlotWidth);
         base.OnMouseWheel(e);
     }
     protected override void OnMouseDown(MouseEventArgs e) {
@@ -259,6 +259,7 @@ internal sealed class Viewer : Form {
         FormClosed+=delegate {if (pending!=null) pending.Cancel();};
         UpdateCursors();
     }
+    internal bool ActiveOnly {set {active.Checked=value;}}
     internal void Pair(int a,int b) {reference.SelectedIndex=a;other.SelectedIndex=b;}
     internal string PhaseText {get {return phase.Text;}}
     void UpdateCursors() {
@@ -285,7 +286,12 @@ internal sealed class Viewer : Form {
         var source=new CancellationTokenSource();pending=source;
         phase.Text="位相差を計算中…";
         try {
-            Phase p=await Task.Run(()=>data.Measure(a,b,source.Token));
+            // Small records and same-channel selections require no thread switch.
+            Phase p=null;
+            if (a!=b) {
+                if (data.Count<=65536) p=data.Measure(a,b,source.Token);
+                else p=await Task.Run(()=>data.Measure(a,b,source.Token));
+            }
             if (!IsDisposed && !source.IsCancellationRequested)
                 phase.Text=p==null?"位相差  —   周期のそろった異なる 2 ch を選択してください。":
                     String.Format("D{0} → D{1}（＋は遅れ）    立上り {2}    立下り {3}    High 中心 {4}    {5:N0} 組",

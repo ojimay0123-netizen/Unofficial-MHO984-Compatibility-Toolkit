@@ -37,6 +37,10 @@ internal static class Tests {
         Console.WriteLine("PASS: all 65,536 states, timing, metadata and channels");
     }
     static void TestWave() {
+        Console.WriteLine("TEST: begin viewer");
+        using (var watchdog=new System.Threading.Timer(delegate(object state) {
+            Console.Error.WriteLine("FAIL: viewer did not complete after 45 seconds"); Environment.Exit(72);
+        },null,45000,Timeout.Infinite)) {
         var w=WaveData.Demo();
         var token=CancellationToken.None;
         Check(w.Signals[0].Period==100 && w.Signals[0].Duty==50 && w.Signals[0].High==50,"Demo stats");
@@ -60,11 +64,18 @@ internal static class Tests {
             Check(v.Plot.Start<=v.Plot.A && v.Plot.Start+v.Plot.Span>v.Plot.B,"AB");
             v.Plot.ResetView(); v.ClientSize=new Size(1290,850);Application.DoEvents();
             Shot(v,"viewer.png");
-            v.Plot.SelectLanes(0,1,true);v.ClientSize=new Size(980,680);Application.DoEvents();
+            v.ActiveOnly=true;v.ClientSize=new Size(980,680);Application.DoEvents();
             Shot(v,"active.png");
-            v.Pair(1,0);Pump(Task.Delay(200));
+            Console.WriteLine("TEST: reverse channels");
+            v.Pair(1,0);
+            Console.WriteLine("TEST: process selection");
+            Pump(Task.Delay(250));
+            Console.WriteLine("TEST: phase " + v.PhaseText);
             Check(v.PhaseText.Contains("-90.00"),"Reverse phase label");
+            Shot(v,"reverse.png");
+            Console.WriteLine("TEST: close viewer");
             v.Close();
+        }
         }
         Console.WriteLine("PASS: sparse D15, frequency, duty, signed phase, zoom and AB cursors");
     }
@@ -92,7 +103,7 @@ internal static class Tests {
         Environment.SetEnvironmentVariable("U3_TEST","super");
         w.Options(125,1,0,0);Pump(w.Perform(false,exe,true));
         string metadata=Path.Combine(w.TestOutput,"capture.json"),bin=Path.Combine(w.TestOutput,"samples.bin");
-        string old=File.ReadAllText(metadata).Replace("0.2.0","0.1.0").Replace("  \"trigger_channel\": null, \"trigger_sample\": null,",""); 
+        string old=File.ReadAllText(metadata).Replace("0.2.0","0.1.0").Replace("  \"trigger_channel\": null, \"trigger_sample\": null,","");
         File.WriteAllText(metadata,old);
         Check(WaveData.Open(metadata,CancellationToken.None).Hz==125000000,"Immediate 125");
         using (var f=File.OpenWrite(bin)) f.SetLength(4);
@@ -105,6 +116,7 @@ internal static class Tests {
         var dir=Path.Combine(Path.GetTempPath(),"U3 比較 "+Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try {
+            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
             var exe=Path.GetFullPath(args[0]);
@@ -113,6 +125,7 @@ internal static class Tests {
                 w.TestFolder(dir);
                 w.Show();Application.DoEvents();
                 Shot(w,"start.png");
+                TestWave();
                 Pump(w.Perform(true,Device.Helper,true));
                 Console.WriteLine(File.ReadAllText(w.TestLog));
                 Check(File.ReadAllText(w.TestLog).Contains("RESULT 11"),"Unplugged USB not recognized");
@@ -136,7 +149,6 @@ internal static class Tests {
                 TestOptions(w,exe,dir);
                 w.Close();
             }
-            TestWave();
             var a=new Acquisition {Folder=dir,Hz=100000000,Count=1048576,Millivolts=1500,Csv=false};
             var res=Path.Combine(dir,"日本語 res");
             Directory.CreateDirectory(res);

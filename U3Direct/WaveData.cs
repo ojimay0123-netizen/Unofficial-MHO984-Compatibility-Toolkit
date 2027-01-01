@@ -168,7 +168,7 @@ internal static class Units {
         double a=Math.Abs(t);
         if (a==0) return "0 ns";
         double scale=a>=1?1:a>=.001?1e3:a>=1e-6?1e6:1e9;
-        return (t*scale).ToString("0.###")+(scale==1?" s":scale==1e3?" ms":scale==1e6?" µs":" ns");
+        return (t*scale).ToString(scale==1?"0.#########":scale==1e3?"0.######":"0.###")+(scale==1?" s":scale==1e3?" ms":scale==1e6?" µs":" ns");
     }
     public static string Frequency(double f) {
         return f>=1e6?(f/1e6).ToString("0.######")+" MHz":
