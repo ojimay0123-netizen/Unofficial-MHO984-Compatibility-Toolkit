@@ -79,6 +79,53 @@ internal static class Tests {
         }
         Console.WriteLine("PASS: sparse D15, frequency, duty, signed phase, zoom and AB cursors");
     }
+    static void WaitPhase(Viewer v,string target) {
+        var clock=System.Diagnostics.Stopwatch.StartNew();
+        while (clock.ElapsedMilliseconds<5000 && !v.PhaseText.Contains(target)) {
+            Application.DoEvents();Thread.Sleep(15);
+        }
+        Check(v.PhaseText.Contains(target),"Expected "+target+" but read "+v.PhaseText);
+    }
+    static void TestLongWave(string root) {
+        Console.WriteLine("TEST: 1,048,576 samples per channel / 0.1.0 format");
+        using (var watchdog=new System.Threading.Timer(delegate(object state) {
+            Console.Error.WriteLine("FAIL: long record viewer timed out");Environment.Exit(73);
+        },null,45000,Timeout.Infinite)) {
+            string dir=Path.Combine(root,"旧形式");
+            Directory.CreateDirectory(dir);
+            var config=new Acquisition {Count=1048576,Hz=100000000,Millivolts=1650,Csv=false};
+            // Synthetic pulses: D1 leads D0 by 25 samples. Use raw bitplanes as input.
+            byte[] raw=new byte[config.Count*2];
+            for(int i=0;i<config.Count;i++) {
+                int address=i/64*128+(i%64)/8;
+                byte bit=(byte)(1<<(i%8));
+                if ((i+75)%100<50) raw[address]|=bit;
+                if (i%100<50) raw[address+8]|=bit;
+            }
+            File.WriteAllBytes(Path.Combine(dir,"cross64.raw"),raw);
+            Export.Save(dir,config,CancellationToken.None);
+            string meta=Path.Combine(dir,"capture.json");
+            string old=File.ReadAllText(meta).Replace("0.2.0","0.1.0").Replace("  \"trigger_channel\": null, \"trigger_sample\": null,","");
+            string numbered=Path.Combine(dir,"capture(7).json");
+            File.WriteAllText(numbered,old);
+            File.Move(Path.Combine(dir,"samples.bin"),Path.Combine(dir,"samples(7).bin"));
+            WaveData wave=WaveData.Open(numbered,CancellationToken.None);
+            Check(wave.Count==1048576 && wave.Signals[1].Duty==50 && wave.Trigger==-1,"Original file loading");
+            using(var v=new Viewer(wave)) {
+                v.Show();WaitPhase(v,"-90.00");
+                Console.WriteLine("TEST: long wave D0 reference " +v.PhaseText);
+                v.Pair(1,0);WaitPhase(v,"(90.00");
+                Console.WriteLine("TEST: long wave D1 reference " +v.PhaseText);
+                v.Plot.Window(0,wave.Count);v.Refresh();
+                v.ActiveOnly=true;v.Plot.ResetView();v.Refresh();
+                v.Pair(0,1);v.Pair(1,0);v.Pair(0,1);
+                WaitPhase(v,"-90.00");
+                Shot(v,"long.png");
+                v.Close();
+            }
+        }
+        Console.WriteLine("PASS: long record loading, D1 lead, repeated asynchronous phase selection and full view");
+    }
     static void TestOptions(MainWindow w,string exe,string dir) {
         int initial=Directory.GetDirectories(dir,"U3_*").Length;
         Environment.SetEnvironmentVariable("U3_TEST","rise500");
@@ -126,6 +173,7 @@ internal static class Tests {
                 w.Show();Application.DoEvents();
                 Shot(w,"start.png");
                 TestWave();
+                TestLongWave(dir);
                 Pump(w.Perform(true,Device.Helper,true));
                 Console.WriteLine(File.ReadAllText(w.TestLog));
                 Check(File.ReadAllText(w.TestLog).Contains("RESULT 11"),"Unplugged USB not recognized");
