@@ -17,7 +17,7 @@ internal static class Tests {
         t.GetAwaiter().GetResult();
         Application.DoEvents();
     }
-    static void Shot(MainWindow w,string file) {
+    static void Shot(Form w,string file) {
         using(var bmp=new Bitmap(w.Width,w.Height)) {
             w.DrawToBitmap(bmp,new Rectangle(0,0,w.Width,w.Height));
             bmp.Save(file,System.Drawing.Imaging.ImageFormat.Png);
@@ -35,6 +35,71 @@ internal static class Tests {
         Check((bool)m["complete"] && (int)m["sample_count"]==65536 && (int)m["samplerate_hz"]==10000000,"JSON mismatch");
         Check(!Directory.Exists(Path.Combine(dir,"res")),"Leftover firmware");
         Console.WriteLine("PASS: all 65,536 states, timing, metadata and channels");
+    }
+    static void TestWave() {
+        var w=WaveData.Demo();
+        var token=CancellationToken.None;
+        Check(w.Signals[0].Period==100 && w.Signals[0].Duty==50 && w.Signals[0].High==50,"Demo stats");
+        Phase p=w.Measure(0,1,token),reverse=w.Measure(1,0,token);
+        Check(p.Rise==25 && p.Fall==25 && p.Degrees(p.Center)==90 && reverse.Degrees(reverse.Center)==-90,"90 degree phase");
+        Check(w.Measure(0,2,token)==null && w.Measure(5,6,token)==null,"Incompatible signals");
+        var special=new ushort[65536];
+        special[16384]=0x8000;
+        var sparse=new WaveData(special,500000000,1500,"sparse",-1,-1,"immediate",token);
+        Check(sparse.Changed(0,65535)==0x8000 && sparse.Changed(16385,65535)==0 &&
+              sparse.Changed(0,16383)==0 && sparse.Signals[15].Edges==2,"Sparse pulse retention");
+        using(var v=new Viewer(w)) {
+            v.Show();Application.DoEvents();
+            Pump(Task.Delay(200));
+            Check(v.PhaseText.Contains("90.00"),"Phase label: "+v.PhaseText);
+            v.Plot.Window(0,w.Count);
+            Check(v.Plot.Span==w.Count,"Fit");
+            v.Plot.Zoom(.5,.5);
+            Check(v.Plot.Span==w.Count/2 && v.Plot.Start==w.Count/4,"Zoom anchor");
+            v.Plot.ResetView();v.Plot.A=w.Trigger-25;v.Plot.B=w.Trigger+25;v.Plot.ZoomAB();
+            Check(v.Plot.Start<=v.Plot.A && v.Plot.Start+v.Plot.Span>v.Plot.B,"AB");
+            v.Plot.ResetView(); v.ClientSize=new Size(1290,850);Application.DoEvents();
+            Shot(v,"viewer.png");
+            v.Plot.SelectLanes(0,1,true);v.ClientSize=new Size(980,680);Application.DoEvents();
+            Shot(v,"active.png");
+            v.Pair(1,0);Pump(Task.Delay(200));
+            Check(v.PhaseText.Contains("-90.00"),"Reverse phase label");
+            v.Close();
+        }
+        Console.WriteLine("PASS: sparse D15, frequency, duty, signed phase, zoom and AB cursors");
+    }
+    static void TestOptions(MainWindow w,string exe,string dir) {
+        int initial=Directory.GetDirectories(dir,"U3_*").Length;
+        Environment.SetEnvironmentVariable("U3_TEST","rise500");
+        w.Options(500,2,1,0);
+        Pump(w.Perform(false,exe,true));
+        Check(Directory.GetDirectories(dir,"U3_*").Length==initial+2,"Repeated capture: "+File.ReadAllText(w.TestLog));
+        var data=WaveData.Open(Path.Combine(w.TestOutput,"capture.json"),CancellationToken.None);
+        Check(data.Hz==500000000 && data.Trigger==32769 && data.Mode=="rising" && data.Values[data.Trigger]==32769,"Rising edge");
+        Check(File.ReadLines(Path.Combine(w.TestOutput,"changes.csv")).Skip(2).First().StartsWith("0.000000002,"),"2 ns");
+        Environment.SetEnvironmentVariable("U3_TEST","fall250");
+        w.Options(250,1,2,15);Pump(w.Perform(false,exe,true));
+        Check(!String.IsNullOrEmpty(w.TestOutput),"Falling capture: "+File.ReadAllText(w.TestLog));
+        data=WaveData.Open(Path.Combine(w.TestOutput,"samples.bin"),CancellationToken.None);
+        Check(data.TriggerChannel==15 && data.Mode=="falling" && data.Trigger==32768 && data.Values[data.Trigger]==0,"Falling edge");
+        Environment.SetEnvironmentVariable("U3_TEST","invalid-trigger");
+        w.Options(500,1,1,0);Pump(w.Perform(false,exe,true));
+        Check(String.IsNullOrEmpty(w.TestOutput) && File.ReadAllText(w.TestLog).Contains("EXIT 29 "),"Invalid trigger");
+        Environment.SetEnvironmentVariable("U3_TEST","wait");
+        Task t=w.Perform(false,exe,true);Pump(Task.Delay(500));w.CancelRun();Pump(t);
+        Check(String.IsNullOrEmpty(w.TestOutput) && !Directory.GetDirectories(dir,"*.partial").Any() &&
+            w.TestStatus.Contains("中止"),"Edge cancellation");
+        Environment.SetEnvironmentVariable("U3_TEST","super");
+        w.Options(125,1,0,0);Pump(w.Perform(false,exe,true));
+        string metadata=Path.Combine(w.TestOutput,"capture.json"),bin=Path.Combine(w.TestOutput,"samples.bin");
+        string old=File.ReadAllText(metadata).Replace("0.2.0","0.1.0").Replace("  \"trigger_channel\": null, \"trigger_sample\": null,",""); 
+        File.WriteAllText(metadata,old);
+        Check(WaveData.Open(metadata,CancellationToken.None).Hz==125000000,"Immediate 125");
+        using (var f=File.OpenWrite(bin)) f.SetLength(4);
+        bool failed=false;
+        try {WaveData.Open(metadata,CancellationToken.None);} catch(InvalidDataException) {failed=true;}
+        Check(failed,"Truncation");
+        Console.WriteLine("PASS: 125, 250 and 500 MS/s, rising D0, falling D15, trigger header, repeat and cancellation, size mismatch");
     }
     [STAThread] static int Main(string[] args) {
         var dir=Path.Combine(Path.GetTempPath(),"U3 比較 "+Guid.NewGuid().ToString("N"));
@@ -68,8 +133,10 @@ internal static class Tests {
                     Check(w.TestStatus.Contains("保存完了"),"UI completion");
                 }
                 Shot(w,"success.png");
+                TestOptions(w,exe,dir);
                 w.Close();
             }
+            TestWave();
             var a=new Acquisition {Folder=dir,Hz=100000000,Count=1048576,Millivolts=1500,Csv=false};
             var res=Path.Combine(dir,"日本語 res");
             Directory.CreateDirectory(res);

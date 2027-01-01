@@ -7,14 +7,16 @@ using System.Threading;
 
 namespace Direct {
 internal sealed class Acquisition {
-    public const string Version = "0.1.0";
+    public const string Version = "0.2.0";
     public int Hz, Count, Millivolts;
     public bool Csv;
+    public int Edge,Channel,TriggerIndex=-1;
+    public string Mode {get {return Edge==1?"rising":Edge==2?"falling":"immediate";}}
     public string Folder, Resource;
-    public static readonly int[] Rates = {1,2,5,10,20,25,50,100};
+    public static readonly int[] Rates = {1,2,5,10,20,25,50,100,125,250,500};
     public static readonly int[] Depths = {65536,262144,1048576,4194304,8388608,16777216};
     public string Arguments {
-        get { return String.Format(CultureInfo.InvariantCulture, "--capture {0} {1} {2}",Hz,Count,Millivolts); }
+        get { return String.Format(CultureInfo.InvariantCulture, "--capture {0} {1} {2}",Hz,Count,Millivolts)+(Edge==0?"":String.Format(CultureInfo.InvariantCulture," {0} {1}",Channel,Edge)); }
     }
 }
 internal sealed class Summary {
@@ -89,15 +91,18 @@ internal static class Export {
             }
         }
         stop.ThrowIfCancellationRequested();
+        if (a.Edge!=0 && (a.TriggerIndex<0 || a.TriggerIndex>=a.Count))
+            throw new InvalidDataException("トリガー位置を確認できません。");
         string meta=String.Format(Inv,
             "{{\n  \"tool\": \"U3 Direct {0}\",\n  \"device\": \"DSLogic U3Pro16\",\n"+
-            "  \"transport\": \"USB\", \"mode\": \"buffer\", \"trigger\": \"immediate\",\n"+
+            "  \"transport\": \"USB\", \"mode\": \"buffer\", \"trigger\": \"{8}\",\n  \"trigger_channel\": {9}, \"trigger_sample\": {10},\n"+
             "  \"samplerate_hz\": {1}, \"sample_count\": {2}, \"threshold_mv\": {3},\n"+
             "  \"samples.bin\": \"uint16-le, bit i = Di, t = sample_index / samplerate_hz\",\n"+
             "  \"cross64.raw\": \"16 x uint64-le per 64 samples, D0..D15, LSB first\",\n"+
             "  \"changes_csv_rows\": {4}, \"first\": {5}, \"last\": {6},\n"+
             "  \"edges_D0_to_D15\": [{7}], \"complete\": true\n}}\n",
-            Acquisition.Version,a.Hz,a.Count,a.Millivolts,s.Rows,s.First,s.Last,String.Join(",",s.Edges));
+            Acquisition.Version,a.Hz,a.Count,a.Millivolts,s.Rows,s.First,s.Last,String.Join(",",s.Edges),a.Mode,
+            a.Edge==0?"null":a.Channel.ToString(Inv),a.Edge==0?"null":a.TriggerIndex.ToString(Inv));
         File.WriteAllText(Path.Combine(dir,"capture.json"),meta,Utf8);
         return s;
     }

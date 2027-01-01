@@ -1,0 +1,299 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+using System;
+using System.Collections.Generic;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Windows.Forms;
+using System.Threading;
+using System.Threading.Tasks;
+
+namespace Direct {
+internal sealed class TraceCanvas : Control {
+    readonly float scale;
+    readonly Color muted=Color.FromArgb(156,184,201), grid=Color.FromArgb(43,67,84);
+    readonly Color[] colors={Color.FromArgb(76,225,204),Color.FromArgb(255,182,93),Color.FromArgb(127,191,255),Color.FromArgb(211,171,255)};
+    readonly WaveData data;
+    readonly List<int> lanes=new List<int>();
+    int reference,other,dragX,dragStart;
+    bool moving;
+    public int Start,Span,A,B;
+    public event Action ChangedView;
+    int Px(int n) { return (int)Math.Round(scale*n); }
+    int Axis {get {return Math.Min(Width/3,Px(231));}}
+    int PlotWidth {get {return Math.Max(1,Width-Axis-Px(12));}}
+    public TraceCanvas(WaveData wave,float dpi) {
+        data=wave;scale=dpi;Dock=DockStyle.Fill;
+        BackColor=Color.FromArgb(14,30,44);DoubleBuffered=true;ResizeRedraw=true;
+        SetStyle(ControlStyles.Selectable,true); TabStop=true;
+        Cursor=Cursors.Cross;
+        SelectLanes(0,1,false);ResetView();
+    }
+    public void SelectLanes(int a,int b,bool active) {
+        reference=a;other=b;lanes.Clear();
+        for(int c=0;c<16;c++) if (!active || data.Signals[c].Edges>0 || c==a || c==b || c==data.TriggerChannel) lanes.Add(c);
+        Invalidate();
+    }
+    void RefreshView() {Invalidate(); if (ChangedView!=null) ChangedView();}
+    public void Window(int start,int width) {
+        Span=Math.Max(Math.Min(data.Count,8),Math.Min(data.Count,width));
+        Start=Math.Max(0,Math.Min(data.Count-Span,start));RefreshView();
+    }
+    public void ResetView() {
+        int span=data.DefaultSpan;
+        int anchor=data.Trigger>=0?data.Trigger:data.Count/2;
+        Window(anchor-span/2,span); ResetCursors();
+    }
+    public void ResetCursors() {A=Start+Span/3;B=Start+2*Span/3;RefreshView();}
+    public void Zoom(double factor,double frac) {
+        frac=Math.Max(0,Math.Min(1,frac));
+        int width=Math.Max(Math.Min(8,data.Count),Math.Min(data.Count,(int)Math.Round(Span*factor)));
+        Window(Start+(int)Math.Round((Span-width)*frac),width);
+    }
+    public void ZoomAB() {
+        if (A==B) return;
+        int width=Math.Min(data.Count,Math.Max(8,(int)Math.Ceiling(1.2*(Math.Abs(A-B)+1))));
+        Window((A+B-width)/2,width);
+    }
+    public int IndexAt(int x) {
+        return Math.Min(data.Count-1,Math.Max(0,Start+(int)Math.Round((x-Axis)*(double)(Span-1)/PlotWidth)));
+    }
+    int X(int index) {return Axis+(int)Math.Round((index-Start)*(double)PlotWidth/(Span-1));}
+    protected override void OnMouseWheel(MouseEventArgs e) {
+        Zoom(e.Delta>0?.5:2,(e.X-Axis)/(double)PlotWidth);
+        base.OnMouseWheel(e);
+    }
+    protected override void OnMouseDown(MouseEventArgs e) {
+        base.OnMouseDown(e);Focus();
+        if (e.X<Axis) return;
+        if (e.Y>Height-Px(27)) {
+            int middle=(int)Math.Round((e.X-Axis)*(data.Count-1.0)/PlotWidth);
+            Window(middle-Span/2,Span); return;
+        }
+        if (e.Button==MouseButtons.Right || (ModifierKeys&Keys.Shift)!=0) { B=IndexAt(e.X); RefreshView();return; }
+        if (e.Button==MouseButtons.Left) {dragX=e.X; dragStart=Start;moving=false;Capture=true;}
+    }
+    protected override void OnMouseMove(MouseEventArgs e) {
+        base.OnMouseMove(e);
+        if (Capture && e.Button==MouseButtons.Left) {
+            if (Math.Abs(e.X-dragX)>Px(3)) moving=true;
+            if (moving) Window(dragStart+(int)Math.Round((dragX-e.X)*(double)Span/PlotWidth),Span);
+        }
+    }
+    protected override void OnMouseUp(MouseEventArgs e) {
+        if (Capture && e.Button==MouseButtons.Left) {
+            Capture=false;
+            if (!moving && e.X>=Axis && e.Y<Height-Px(27)) {A=IndexAt(e.X);RefreshView();}
+        }
+        base.OnMouseUp(e);
+    }
+    protected override bool IsInputKey(Keys k) {
+        return k==Keys.Left || k==Keys.Right || base.IsInputKey(k);
+    }
+    protected override void OnKeyDown(KeyEventArgs e) {
+        if(e.KeyCode==Keys.Left || e.KeyCode==Keys.Right)
+            Window(Start+(e.KeyCode==Keys.Left?-1:1)*Math.Max(1,Span/5),Span);
+        if(e.KeyCode==Keys.Home) ResetView();
+        base.OnKeyDown(e);
+    }
+    void Caption(Graphics g,string text,int x,int y,int width,int h,Color color,bool center=false) {
+        if(width<=0||h<=0) return;
+        TextRenderer.DrawText(g,text,Font,new Rectangle(x,y,width,h),color,
+            TextFormatFlags.NoPadding|TextFormatFlags.SingleLine|TextFormatFlags.VerticalCenter|
+            TextFormatFlags.EndEllipsis|(center?TextFormatFlags.HorizontalCenter:TextFormatFlags.Left));
+    }
+    void Marker(Graphics g,int index,string text,Color color,int top,int bottom,int band) {
+        if(index<Start || index>=Start+Span) return;
+        int x=X(index);
+        using(var p=new Pen(color,Math.Max(1f,scale))) {
+            if(text=="T") p.DashStyle=DashStyle.Dash;
+            g.DrawLine(p,x,top,x,bottom);
+        }
+        int box=Px(21);
+        int at=Math.Min(Width-box-1,Math.Max(Axis,x-box/2));
+        using(var brush=new SolidBrush(color)) g.FillRectangle(brush,at,band,box,Px(19));
+        Caption(g,text,at,band,box,Px(19),BackColor,true);
+    }
+    protected override void OnPaint(PaintEventArgs e) {
+        base.OnPaint(e);
+        var g=e.Graphics;
+        int top=Px(48),bottom=Height-Px(32),width=PlotWidth,left=Axis;
+        if (bottom-top<lanes.Count*4 || width<20) return;
+        int rows=lanes.Count;
+        using(var tint=new SolidBrush(Color.FromArgb(21,43,61)))
+        using(var line=new Pen(grid)) {
+            for(int j=0;j<rows;j++) {
+                int c=lanes[j],y=top+j*(bottom-top)/rows,h=top+(j+1)*(bottom-top)/rows-y;
+                if(c==reference || c==other) g.FillRectangle(tint,0,y,Width,h);
+                g.DrawLine(line,0,y,left+width,y);
+                var s=data.Signals[c];
+                Color color=colors[c%4];
+                string label=s.Cycles>0?Units.Frequency(data.Hz/s.Period)+"   "+s.Duty.ToString("0.0")+"%":
+                    s.Edges==0?((data.Values[0]&(1<<c))==0?"Low":"High"):s.Edges.ToString("N0")+" edges";
+                Caption(g,"D"+c,Px(10),y,Px(40),h,color);
+                Caption(g,label,Px(49),y,left-Px(52),h,muted);
+            }
+            Caption(g,"入力     周波数  /  Duty",Px(10),0,left-Px(13),Px(30),muted);
+            int ticks=Math.Min(10,Math.Max(2,width/Px(120)));
+            for (int j=0;j<=ticks;j++) {
+                int i=Start+(int)Math.Round((Span-1)*j/(double)ticks),x=X(i);
+                g.DrawLine(line,x,top,x,bottom);
+                int tw=Math.Min(Px(137),width/ticks);
+                int tx=Math.Min(Width-tw-Px(3),Math.Max(left-Px(30),x-tw/2));
+                Caption(g,Units.Time(data.Seconds(i-Math.Max(0,data.Trigger))),tx,0,tw,Px(25),muted,true);
+            }
+            g.DrawLine(line,left,bottom,left+width,bottom);
+        }
+        // Coalesce pixels containing multiple samples, retaining both levels.
+        bool dense=Span>width+1;
+        int steps=dense?width+1:Span;
+        int[] xpos=new int[steps],words=new int[steps],switched=new int[steps];
+        for(int k=0;k<steps;k++) {
+            int first=Start+(dense?(int)((long)k*Span/steps):k);
+            int last=dense?Start+(int)((long)(k+1)*Span/steps)-1:first;
+            xpos[k]=dense?left+k:X(first);
+            words[k]=data.Values[last];
+            if (dense) switched[k]=data.Changed(k==0?first:first-1,last);
+        }
+        for(int j=0;j<rows;j++) {
+            int c=lanes[j],bit=1<<c,y=top+j*(bottom-top)/rows,h=top+(j+1)*(bottom-top)/rows-y;
+            int hi=y+Math.Max(2,h/5),lo=y+h-Math.Max(2,h/5);
+            Color color=colors[c%4];
+            using(var p=new Pen(color,Math.Max(1f,(dense?1f:1.7f)*scale))) {
+                int level=(words[0]&bit)!=0?hi:lo,run=left;
+                for(int k=0;k<steps;k++) {
+                    int next=(words[k]&bit)!=0?hi:lo;
+                    if (next!=level || (switched[k]&bit)!=0) {
+                        if(run<xpos[k]) g.DrawLine(p,run,level,xpos[k],level);
+                        g.DrawLine(p,xpos[k],hi,xpos[k],lo);
+                        level=next;run=xpos[k];
+                    }
+                }
+                if(run<left+width) g.DrawLine(p,run,level,left+width,level);
+                if (!dense && width/steps>Px(7)) {
+                    using(var dots=new SolidBrush(color)) {
+                        int r=Px(2);
+                        for(int k=0;k<steps;k++)
+                            g.FillEllipse(dots,xpos[k]-r,((words[k]&bit)!=0?hi:lo)-r,2*r,2*r);
+                    }
+                }
+            }
+        }
+        Marker(g,data.Trigger,"T",Color.FromArgb(251,145,136),top,bottom,Px(26));
+        Marker(g,A,"A",Color.FromArgb(255,216,102),top,bottom,Px(26));
+        Marker(g,B,"B",Color.FromArgb(165,194,255),top,bottom,Px(26));
+        int bar=bottom+Px(11);
+        Caption(g,"記録全体   /   クリックで移動",Px(10),bottom,left-Px(14),Height-bottom,muted);
+        using(var grey=new SolidBrush(grid)) g.FillRectangle(grey,left,bar,width,Px(10));
+        int boxWidth=Math.Min(width,Math.Max(Px(5),(int)((long)Span*width/data.Count)));
+        int offset=(int)((long)Start*(width-boxWidth)/Math.Max(1,data.Count-Span));
+        using(var teal=new SolidBrush(colors[0])) g.FillRectangle(teal,left+offset,bar,boxWidth,Px(10));
+    }
+}
+internal sealed class Viewer : Form {
+    readonly WaveData data;
+    internal readonly TraceCanvas Plot;
+    readonly ComboBox reference=new ComboBox(),other=new ComboBox();
+    readonly CheckBox active=new CheckBox();
+    readonly Label stats=new Label(),phase=new Label(),cursor=new Label();
+    readonly float scale;
+    readonly Color ink=Color.FromArgb(22,44,64),teal=Color.FromArgb(0,111,97);
+    CancellationTokenSource pending;
+    int Px(int n) {return (int)Math.Round(n*scale);}
+    Button ActionButton(string name,Action run) {
+        var b=new Button {AutoSize=true,AutoSizeMode=AutoSizeMode.GrowAndShrink,Text=name,
+            FlatStyle=FlatStyle.Flat,ForeColor=ink,BackColor=Color.White,Padding=new Padding(Px(6),Px(2),Px(6),Px(2)),
+            Margin=new Padding(0,Px(3),Px(6),Px(3)),Cursor=Cursors.Hand};
+        b.FlatAppearance.BorderColor=Color.FromArgb(184,202,213);
+        b.Click+=delegate {run();Plot.Focus();};
+        return b;
+    }
+    internal Viewer(WaveData wave) {
+        data=wave;AutoScaleMode=AutoScaleMode.None;Font=new Font("Yu Gothic UI",10F);
+        using(var g=CreateGraphics()) scale=g.DpiX/96f;
+        Text="U3 Direct   /   波形   "+data.Name+"    •    "+Acquisition.Version;
+        StartPosition=FormStartPosition.CenterScreen;ForeColor=ink;BackColor=Color.FromArgb(240,246,248);
+        var screen=Screen.FromControl(this).WorkingArea;
+        MinimumSize=new Size(Px(760),Px(560));
+        ClientSize=new Size(Math.Min(Px(1320),screen.Width-Px(55)),Math.Min(Px(872),screen.Height-Px(72)));
+        var panel=new TableLayoutPanel {Dock=DockStyle.Fill,ColumnCount=1,RowCount=7,Padding=new Padding(Px(12))};
+        panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
+        for(int i=0;i<7;i++) panel.RowStyles.Add(new RowStyle(i==2?SizeType.Percent:SizeType.AutoSize,i==2?100:0));
+        Controls.Add(panel);
+        string trigger=data.Trigger<0?"即時取得  /  先頭 = 0 s":("T  D"+data.TriggerChannel+
+            (data.Mode=="rising"?" ↑":" ↓")+"  /  トリガー = 0 s");
+        var title=new Label {Text=String.Format("  {0}    •    {1} MS/s    •    {2:N0} 点    •    {3}    •    {4:0.00} V    •    {5}",
+            data.Name,data.Hz/1000000,data.Count,Units.Time(data.Seconds(data.Count)),data.Millivolts/1000.0,trigger),
+            Font=new Font(Font,FontStyle.Bold),AutoSize=true,Dock=DockStyle.Fill,Padding=new Padding(Px(6)),BackColor=ink,ForeColor=Color.White};
+        panel.Controls.Add(title,0,0);
+        Plot=new TraceCanvas(data,scale) {Font=new Font("Yu Gothic UI",9F)};
+        panel.Controls.Add(Plot,0,2);
+        var tools=new FlowLayoutPanel {Dock=DockStyle.Fill,AutoSize=true,WrapContents=true};
+        active.Text="変化あり＋選択ch";active.AutoSize=true;
+        tools.Controls.AddRange(new Control[]{ActionButton("＋ 拡大",()=>Plot.Zoom(.5,.5)),ActionButton("－ 縮小",()=>Plot.Zoom(2,.5)),
+            ActionButton("全体",()=>Plot.Window(0,data.Count)),ActionButton(data.Trigger>=0?"T 中心":"初期表示",Plot.ResetView),
+            ActionButton("A–B 拡大",Plot.ZoomAB),ActionButton("A/B 戻す",Plot.ResetCursors),active});
+        foreach(Control c in tools.Controls) c.Anchor=AnchorStyles.Left;
+        panel.Controls.Add(tools,0,1);
+        foreach(var l in new[]{cursor,stats,phase}) {
+            l.Dock=DockStyle.Fill;l.AutoSize=true;l.Padding=new Padding(Px(6),Px(3),Px(6),Px(3));
+            l.BackColor=Color.White;
+        }
+        cursor.ForeColor=teal;cursor.Font=new Font(Font,FontStyle.Bold);
+        panel.Controls.Add(cursor,0,3);
+        var row=new FlowLayoutPanel {Dock=DockStyle.Fill,AutoSize=true,WrapContents=true};
+        foreach(var combo in new[]{reference,other}) {
+            combo.DropDownStyle=ComboBoxStyle.DropDownList;combo.Width=Px(80);
+            for(int i=0;i<16;i++) combo.Items.Add("D"+i);
+        }
+        var live=new List<int>();
+        for(int i=0;i<16;i++) if(data.Signals[i].Edges>0) live.Add(i);
+        reference.SelectedIndex=live.Count>0?live[0]:0;other.SelectedIndex=live.Count>1?live[1]:reference.SelectedIndex==0?1:0;
+        row.Controls.AddRange(new Control[]{new Label {AutoSize=true,Text="基準"},reference,new Label {AutoSize=true,Text="比較"},other,
+            new Label {AutoSize=true,Text="  ホイールで拡縮   •   ドラッグで移動   •   左クリック A / 右クリック B   •   測定は記録全体"}});
+        foreach(Control c in row.Controls) c.Anchor=AnchorStyles.Left;
+        panel.Controls.Add(row,0,4);panel.Controls.Add(stats,0,5);panel.Controls.Add(phase,0,6);
+        reference.SelectedIndexChanged+=UpdatePair;other.SelectedIndexChanged+=UpdatePair;
+        active.CheckedChanged+=delegate {Plot.SelectLanes(reference.SelectedIndex,other.SelectedIndex,active.Checked);};
+        Plot.ChangedView+=UpdateCursors;
+        Shown+=delegate {UpdatePair(null,null);Plot.Focus();};
+        FormClosed+=delegate {if (pending!=null) pending.Cancel();};
+        UpdateCursors();
+    }
+    internal void Pair(int a,int b) {reference.SelectedIndex=a;other.SelectedIndex=b;}
+    internal string PhaseText {get {return phase.Text;}}
+    void UpdateCursors() {
+        int zero=Math.Max(0,data.Trigger);
+        double delta=data.Seconds(Plot.B-Plot.A);
+        cursor.Text=String.Format("A   {0}   [0x{1:X4}]      B   {2}   [0x{3:X4}]      B − A   {4}      1/|Δt|   {5}      表示 {6:N0} 点",
+            Units.Time(data.Seconds(Plot.A-zero)),data.Values[Plot.A],Units.Time(data.Seconds(Plot.B-zero)),data.Values[Plot.B],
+            Units.Time(delta),delta==0?"—":Units.Frequency(1/Math.Abs(delta)),Plot.Span);
+    }
+    string Readout(int c) {
+        var s=data.Signals[c];
+        return "D"+c+"    "+(s.Cycles==0?"完全な周期なし":Units.Frequency(data.Hz/s.Period)+"    周期 "+Units.Time(data.Seconds(s.Period))+
+            "    Duty "+s.Duty.ToString("0.00")+"%    High "+Units.Time(data.Seconds(s.High)))+"    変化 "+s.Edges.ToString("N0");
+    }
+    string Delay(Phase p,double samples) {
+        return Units.Time(data.Seconds(samples))+"  ("+p.Degrees(samples).ToString("0.00")+"°)";
+    }
+    async void UpdatePair(object sender,EventArgs e) {
+        int a=reference.SelectedIndex,b=other.SelectedIndex;
+        if (a<0 || b<0) return;
+        Plot.SelectLanes(a,b,active.Checked);
+        stats.Text=Readout(a)+Environment.NewLine+Readout(b);
+        if (pending!=null) pending.Cancel();
+        var source=new CancellationTokenSource();pending=source;
+        phase.Text="位相差を計算中…";
+        try {
+            Phase p=await Task.Run(()=>data.Measure(a,b,source.Token));
+            if (!IsDisposed && !source.IsCancellationRequested)
+                phase.Text=p==null?"位相差  —   周期のそろった異なる 2 ch を選択してください。":
+                    String.Format("D{0} → D{1}（＋は遅れ）    立上り {2}    立下り {3}    High 中心 {4}    {5:N0} 組",
+                        a,b,Delay(p,p.Rise),Delay(p,p.Fall),Delay(p,p.Center),p.Pairs);
+        } catch(OperationCanceledException) {}
+          catch(Exception ex) { if (!IsDisposed && !source.IsCancellationRequested) phase.Text=ex.Message; }
+        finally {if (pending==source) pending=null;source.Dispose();}
+    }
+}
+}
+

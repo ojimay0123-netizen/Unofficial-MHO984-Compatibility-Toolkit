@@ -116,6 +116,8 @@ internal static class Device {
             case 25:return "取得ヘッダーが不正、または全サンプルを取得できませんでした。";
             case 26:return "データ転送が中断されました。ログの DATA を確認してください。";
             case 27:return "機器の停止を確認できません。";
+            case 28:return "トリガー待ちがタイムアウトしました。信号・方向・しきい値を確認してください。";
+            case 29:return "トリガーの検出または位置を確認できません。";
             case 30:return "データを保存できません。空き容量と書き込み権限を確認してください。";
             case 40:return "中止しました。";
             case unchecked((int)0xc0000135):return "必要な DLL がありません。ZIP 全体を展開し直してください。";
@@ -182,7 +184,15 @@ internal static class Device {
                 File.Copy(file,Path.Combine(res,BitFile));
                 log("FPGA リソースあり  "+size+" bytes");
             } else if (!probe) log("FPGA リソースの指定なし。初期化済みの機器のみ取得できます。");
-            Run(exe,probe?"--probe":a.Arguments,dir,log,stop,probe?15000:45000);
+            a.TriggerIndex=-1;
+            Run(exe,probe?"--probe":a.Arguments,dir,delegate(string line) {
+                const string prefix="TRIGGER index=";
+                int index;
+                if (line.StartsWith(prefix,StringComparison.Ordinal) &&
+                    Int32.TryParse(line.Substring(prefix.Length),NumberStyles.None,CultureInfo.InvariantCulture,out index))
+                    a.TriggerIndex=index;
+                log(line);
+            },stop,probe?15000:55000);
             if (probe) return null;
             if (Directory.Exists(res)) Directory.Delete(res,true);
             log("16 ch のサンプルを保存しています。");

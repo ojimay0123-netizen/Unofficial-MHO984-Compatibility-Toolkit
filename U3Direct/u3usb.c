@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * U3 Direct 0.1.0 - one device, one buffer, one foreground USB reader.
+ * U3 Direct 0.2.0 - one device, one buffer, one foreground USB reader.
  * Use the DSView constructor and FPGA setup, NOT its all-device scan,
  * asynchronous acquisition, hotplug or libusb_get_pollfds on Windows.
  * Compile dslogic.c here once, for access to its private device factory.
@@ -17,6 +17,8 @@
 #define BITFILE "res/DSLogicU3Pro16.bin"
 #define LOG(...) do { fprintf(stderr,__VA_ARGS__); fputc('\n',stderr); fflush(stderr); } while (0)
 static volatile sig_atomic_t interrupted;
+/* One worker serves one acquisition. edge is zero for immediate capture. */
+static int edge, channel;
 static void halt(int sig) { (void)sig; interrupted=1; }
 static int stopped(void) { return interrupted || g_file_test("cancel.flag",G_FILE_TEST_EXISTS); }
 static const struct DSL_profile *profile_for(int speed) {
@@ -34,7 +36,7 @@ static int argnum(const char *s) {
     return n;
 }
 static int valid(int hz,int n,int mv) {
-    static const int rates[]={1,2,5,10,20,25,50,100};
+    static const int rates[]={1,2,5,10,20,25,50,100,125,250,500};
     if (n<65536 || n>16777216 || (n&SAMPLES_ALIGN) || mv<100 || mv>5000) return 0;
     for (unsigned i=0;i<ARRAY_SIZE(rates);i++) if (hz==rates[i]*1000000) return 1;
     return 0;
@@ -86,6 +88,12 @@ static int prepare_logic(struct sr_dev_inst *s,int hz,int n) {
     if (d->ch_mode!=DSL_BUFFER500x16 || d->stream || d->rle_mode || dsl_en_ch_num(s)!=16 ||
         d->cur_samplerate!=(uint64_t)hz || d->limit_samples!=(uint64_t)n ||
         dsl_header_size(d)!=1024 || ds_trigger_set_en(FALSE)!=SR_OK) return 21;
+    if (edge) {
+        const char letter = edge==1 ? 'R' : 'F';
+        if (ds_trigger_set_mode(SIMPLE_TRIGGER)!=SR_OK || ds_trigger_set_pos(50)!=SR_OK ||
+            ds_trigger_probe_set(channel,letter,'X')!=SR_OK || ds_trigger_set_en(TRUE)!=SR_OK) return 21;
+        LOG("EDGE D%d %c pretrigger=50%%",channel,letter);
+    }
     d->cb_data=s; d->actual_samples=n; d->actual_bytes=2ULL*n;
     return dsl_configure_probes(s)==SR_OK?0:21;
 }
@@ -107,12 +115,29 @@ static int receive_frame(Reader read_fn,void *user,int hz,int n,unsigned char *f
     int got=0;
     if (stopped()) return 40;
     LOG("STAGE HEADER");
-    int rc=read_fn(user,header,sizeof header,&got,5000+(unsigned)(1000ULL*n/hz));
+    int rc;
+    unsigned duration=(unsigned)(1000ULL*n/hz);
+    if (edge) {
+        gint64 deadline=g_get_monotonic_time()+((gint64)duration+10000)*1000;
+        LOG("WAIT_EDGE timeout_ms=%u",duration+10000);
+        do {
+            if (stopped()) return 40;
+            got=0;
+            rc=read_fn(user,header,sizeof header,&got,500);
+            if (stopped()) return 40;
+            if (rc!=LIBUSB_ERROR_TIMEOUT || got) break;
+            if (g_get_monotonic_time()>=deadline) return 28;
+        } while (1);
+    } else rc=read_fn(user,header,sizeof header,&got,duration+5000);
     if (rc || got!=sizeof header) {LOG("HEADER %s bytes=%d",libusb_error_name(rc),got);return 24;}
     memcpy(&tr,header,sizeof tr);
     LOG("HEADER magic=%08x position=%u remain=%u:%u status=%08x",
          tr.check_id,tr.real_pos,tr.remain_cnt_h,tr.remain_cnt_l,tr.status);
     if (tr.check_id!=TRIG_CHECKID || tr.remain_cnt_l || tr.remain_cnt_h) return 25;
+    if (edge) {
+        if (!(tr.status & 1u) || tr.real_pos>=(uint32_t)n) return 29;
+        LOG("TRIGGER index=%u",tr.real_pos);
+    }
     LOG("STAGE DATA");
     int bytes=2*n,used=0;
     gint64 end=g_get_monotonic_time()+15000000;
@@ -252,6 +277,16 @@ static int self_test(void) {
         if (!s) return 54;
         s->status=SR_ST_ACTIVE;
         if (prepare_logic(s,10000000,65536)) return 55;
+        if (!valid(125000000,65536,1650) || !valid(250000000,65536,1650) ||
+            !valid(500000000,65536,1650) || valid(200000000,65536,1650)) return 65;
+        edge=i+1;channel=i?15:0;
+        if (prepare_logic(s,i?500000000:250000000,65536) ||
+            !ds_trigger_get_en() || ds_trigger_get_pos()!=50 ||
+            ds_trigger_get_edge0(TriggerStages,15,0,FALSE,FALSE)!=(1u<<channel) ||
+            ds_trigger_get_value0(TriggerStages,15,0,FALSE,FALSE)!=(i?0:1)) return 66;
+        edge=0;
+        ds_trigger_destroy();
+        if (ds_trigger_init()!=SR_OK) return 67;
         sr_dev_inst_free(s);
     }
     ds_trigger_destroy();
@@ -273,15 +308,17 @@ int main(int argc,char **argv) {
     signal(SIGINT,halt);signal(SIGTERM,halt);
     ds_log_level(XLOG_LEVEL_INFO);
     sr_log_init();
-    LOG("U3 Direct 0.1.0 / libusb %u.%u.%u",libusb_get_version()->major,libusb_get_version()->minor,libusb_get_version()->micro);
+    LOG("U3 Direct 0.2.0 / libusb %u.%u.%u",libusb_get_version()->major,libusb_get_version()->minor,libusb_get_version()->micro);
     int result=2;
     if (argc==2 && !strcmp(argv[1],"--self-test")) result=self_test();
     else if (argc==2 && !strcmp(argv[1],"--probe")) result=run_device(0,0,0,0);
-    else if (argc==5 && !strcmp(argv[1],"--capture")) {
+    else if ((argc==5 || argc==7) && !strcmp(argv[1],"--capture")) {
         int hz=argnum(argv[2]),n=argnum(argv[3]),mv=argnum(argv[4]);
-        if (valid(hz,n,mv)) result=run_device(1,hz,n,mv);
+        if (argc==7) { channel=argnum(argv[5]);edge=argnum(argv[6]); }
+        if (valid(hz,n,mv) && (argc==5 || (channel>=0 && channel<16 && (edge==1 || edge==2))))
+            result=run_device(1,hz,n,mv);
     }
-    if (result==2) LOG("Usage: u3usb --probe | --capture HZ SAMPLES MILLIVOLTS | --self-test");
+    if (result==2) LOG("Usage: u3usb --probe | --capture HZ SAMPLES MILLIVOLTS [CHANNEL 1=rise/2=fall] | --self-test");
     sr_log_uninit();
     LOG("RESULT %d",result);
     return result;

@@ -12,12 +12,15 @@ using System.Globalization;
 using System.Collections.Generic;
 
 [assembly:System.Reflection.AssemblyTitle("U3 Direct")]
-[assembly:System.Reflection.AssemblyVersion("0.1.0.0")]
+[assembly:System.Reflection.AssemblyVersion("0.2.0.0")]
 
 namespace Direct {
 internal sealed class MainWindow : Form {
     readonly Color ink=Color.FromArgb(23,42,67),green=Color.FromArgb(0,111,93),red=Color.FromArgb(173,46,32);
     readonly ComboBox rate=new ComboBox(),count=new ComboBox();
+    readonly ComboBox triggerMode=new ComboBox(),triggerChannel=new ComboBox();
+    readonly NumericUpDown repeats=new NumericUpDown();
+    readonly CheckBox showWave=new CheckBox();
     readonly NumericUpDown threshold=new NumericUpDown();
     readonly TextBox resource=new TextBox(),folder=new TextBox(),journal=new TextBox(),summary=new TextBox();
     readonly CheckBox csv=new CheckBox();
@@ -71,9 +74,10 @@ internal sealed class MainWindow : Form {
     void Preview(object sender,EventArgs e) {
         if (rate.SelectedIndex<0||count.SelectedIndex<0) return;
         int n=Acquisition.Depths[count.SelectedIndex], mhz=Acquisition.Rates[rate.SelectedIndex];
-        estimate.Text=String.Format("取得時間 {0:0.######} ms    保存容量  最大約 {1:N0} MB  {2}",
+        estimate.Text=String.Format("1 回 {0:0.######} ms    1 回の最大容量 約 {1:N0} MB  {2}",
             n/(mhz*1000.0), Math.Ceiling(n*(csv.Checked?52.0:4.0)/1000000.0),
-            csv.Checked?"（変化点 CSV を含む）":"（生データと全サンプル）");
+            repeats.Value==0?"  停止まで反復。空き容量に注意してください。":
+                String.Format("   合計 最大約 {0:N0} MB（取得間に空白あり）",Math.Ceiling(n*(csv.Checked?52.0:4.0)*(double)repeats.Value/1000000.0)));
     }
     public MainWindow(bool testing=false) {
         AutoScaleMode=AutoScaleMode.None;
@@ -84,7 +88,7 @@ internal sealed class MainWindow : Form {
         StartPosition=FormStartPosition.CenterScreen;
         MinimumSize=new Size(Px(660),Px(490));
         var screen=Screen.FromControl(this).WorkingArea;
-        ClientSize=new Size(Math.Min(Px(910),screen.Width-Px(50)),Math.Min(Px(748),screen.Height-Px(64)));
+        ClientSize=new Size(Math.Min(Px(980),screen.Width-Px(50)),Math.Min(Px(824),screen.Height-Px(64)));
         AutoScroll=true;
         layout.AutoSize=true;layout.AutoSizeMode=AutoSizeMode.GrowAndShrink;
         layout.ColumnCount=1;layout.RowCount=0;
@@ -105,10 +109,15 @@ internal sealed class MainWindow : Form {
         Btn(logs,"診断ログを表示",delegate { Explore(lastLog,true); });
         stop.Enabled=open.Enabled=logs.Enabled=false;
         Add(Row(probe,start,stop,open,logs));
+        var browse=Btn(new Button(),"保存波形を開く…",delegate { BrowseWave(); });
+        var demo=Btn(new Button(),"デモ波形",delegate { ShowWave(WaveData.Demo()); });
+        showWave.Text="終了後に波形を表示";showWave.AutoSize=true;showWave.Checked=true;
+        Add(Row(browse,demo,showWave,LabelOf("保存波形とデモは USB 接続不要")));
+        locked.AddRange(new Control[]{browse,demo,showWave});
         state.AutoSize=true;state.Padding=new Padding(Px(6),Px(5),Px(6),Px(5));
         state.Font=new Font(Font,FontStyle.Bold);
         state.BackColor=Color.FromArgb(228,239,242); state.Margin=new Padding(0,Px(5),0,Px(8));
-        State("待機中    •    D0–D15   /   バッファモード   /   即時取得",ink);
+        State("待機中    •    D0–D15   /   バッファモード",ink);
         Add(state);
         PathRow("FPGA ファイル",resource,delegate {
             using(var d=new OpenFileDialog {Title="公式 DSView の res 内にある "+Device.BitFile+" を選択",
@@ -122,8 +131,8 @@ internal sealed class MainWindow : Form {
             }
         });
         rate.DropDownStyle=count.DropDownStyle=ComboBoxStyle.DropDownList;
-        rate.Width=Px(94); count.Width=Px(125); threshold.Width=Px(74);
-        foreach(int v in Acquisition.Rates) rate.Items.Add(v+" MHz");
+        rate.Width=Px(121); count.Width=Px(125); threshold.Width=Px(74);
+        foreach(int v in Acquisition.Rates) rate.Items.Add(v+" MS/s");
         foreach(int v in Acquisition.Depths) count.Items.Add(v.ToString("N0"));
         rate.SelectedIndex=3;count.SelectedIndex=0;
         threshold.DecimalPlaces=2;threshold.Increment=0.05M;threshold.Minimum=0.1M;threshold.Maximum=5M;threshold.Value=1.5M;
@@ -131,17 +140,28 @@ internal sealed class MainWindow : Form {
         rate.SelectedIndexChanged+=Preview;count.SelectedIndexChanged+=Preview;csv.CheckedChanged+=Preview;
         Add(Row(LabelOf("レート"),rate,LabelOf("点数 / ch"),count,LabelOf("しきい値 (V)"),threshold,csv));
         locked.AddRange(new Control[]{probe,start,rate,count,threshold,csv});
+        triggerMode.DropDownStyle=triggerChannel.DropDownStyle=ComboBoxStyle.DropDownList;
+        triggerMode.Width=Px(129);triggerChannel.Width=Px(82);
+        triggerMode.Items.AddRange(new object[]{"即時","立ち上がり ↑","立ち下がり ↓"});
+        for(int c=0;c<16;c++) triggerChannel.Items.Add("D"+c);
+        triggerMode.SelectedIndex=triggerChannel.SelectedIndex=0;
+        triggerChannel.Enabled=false;
+        triggerMode.SelectedIndexChanged+=delegate {triggerChannel.Enabled=triggerMode.SelectedIndex!=0;};
+        repeats.Minimum=0; repeats.Maximum=999; repeats.Value=1;repeats.Width=Px(68);
+        repeats.ValueChanged+=Preview;
+        Add(Row(LabelOf("トリガー"),triggerMode,triggerChannel,LabelOf("反復回数"),repeats,LabelOf("1＝単発   0＝中止まで反復")));
+        locked.AddRange(new Control[]{triggerMode,triggerChannel,repeats});
         estimate.AutoSize=true;estimate.ForeColor=green;Preview(null,null);Add(estimate);
         Add(LabelOf("チャンネルごとの結果     最初 > 最後     変化回数",true));
         summary.Multiline=true; summary.ReadOnly=true; summary.WordWrap=false;
         summary.ScrollBars=ScrollBars.Horizontal;summary.BackColor=Color.White;
-        summary.Font=new Font("Consolas",10F);summary.Height=Px(101);
+        summary.Font=new Font("Consolas",10F);summary.Height=Px(97);
         summary.Text="D0 - D15     /     --";
         Add(summary);
         Add(LabelOf("診断ログ     USB 処理が異常終了した場合も、最後の処理と終了コードを記録します。",true));
         journal.Multiline=true; journal.ReadOnly=true; journal.WordWrap=false;
         journal.ScrollBars=ScrollBars.Both;journal.BackColor=Color.FromArgb(19,36,53);
-        journal.ForeColor=Color.FromArgb(213,236,242);journal.Height=Px(157);
+        journal.ForeColor=Color.FromArgb(213,236,242);journal.Height=Px(120);
         Add(journal);
         folder.Text=Device.FolderDefault();
         if (!testing) {
@@ -153,6 +173,21 @@ internal sealed class MainWindow : Form {
             } catch(Exception) {}
             if (resource.Text.Length==0) resource.Text=Device.Locate();
         }
+        if (!testing) try {
+            string saved=Path.Combine(Device.AppDir,"capture020.txt");
+            if (File.Exists(saved)) {
+                string[] prev=File.ReadAllLines(saved);
+                int r=Array.IndexOf(Acquisition.Rates,Int32.Parse(prev[0]));
+                int d=Array.IndexOf(Acquisition.Depths,Int32.Parse(prev[1]));
+                decimal mv=Int32.Parse(prev[2])/1000m;
+                if (r>=0 && d>=0 && mv>=0.10m && mv<=5m) {
+                    rate.SelectedIndex=r;count.SelectedIndex=d;threshold.Value=mv;
+                    csv.Checked=prev[3]=="1";
+                }
+            }
+        } catch(Exception) {}
+        if (testing) showWave.Checked=false;
+        Preview(null,null);
         Append(resource.Text.Length==0?"必要な場合は DSView の res から "+Device.BitFile+" を指定してください。":"FPGA ファイルを検出しました。");
         FormClosing+=(o,e)=>{ if (cancel!=null) {e.Cancel=true;closing=true;cancel.Cancel();State("処理を中止して終了します…",ink);} };
         layout.ResumeLayout(true);ResumeLayout(true);
@@ -165,14 +200,57 @@ internal sealed class MainWindow : Form {
         } catch (Exception e) {MessageBox.Show(this,e.Message,Text);}
     }
     void State(string s,Color color) {state.ForeColor=color;state.Text=s;}
-    void Append(string line) {journal.AppendText(line+Environment.NewLine);}
+    void Append(string line) {
+        if(journal.TextLength>50000) {journal.Select(0,24000);journal.SelectedText="";}
+        journal.AppendText(line+Environment.NewLine);
+    }
+    void ShowWave(WaveData wave) {
+        var viewer=new Viewer(wave);
+        viewer.Show();
+    }
+    async void BrowseWave() {
+        if (cancel!=null) return;
+        using(var d=new OpenFileDialog {Title="U3 Direct の保存波形を開く",
+            Filter="U3 Direct|capture*.json;samples*.bin|JSON|*.json|BIN|*.bin"}) {
+            if (Directory.Exists(lastFolder)) d.InitialDirectory=lastFolder;
+            else if (Directory.Exists(folder.Text)) d.InitialDirectory=folder.Text;
+            if (d.ShowDialog(this)!=DialogResult.OK) return;
+            string selected=d.FileName;
+            cancel=new CancellationTokenSource();SetBusy(true);
+            try {
+                State("波形を読み込んでいます…",ink);
+                WaveData wave=await Task.Run(()=>WaveData.Open(selected,cancel.Token));
+                cancel.Token.ThrowIfCancellationRequested();
+                ShowWave(wave);State("読み込み完了   "+wave.Name,green);
+            } catch(OperationCanceledException) {State("読み込みを中止しました。",ink);}
+              catch(Exception ex) {State("波形を開けません。 "+ex.Message,red);}
+            finally {Finish();}
+        }
+    }
+    void SetBusy(bool busy) {
+        foreach(Control c in locked) c.Enabled=!busy;
+        triggerChannel.Enabled=!busy && triggerMode.SelectedIndex!=0;
+        stop.Enabled=busy;logs.Enabled=!busy && File.Exists(lastLog);open.Enabled=!busy && Directory.Exists(lastFolder);
+    }
+    void Finish() {
+        SetBusy(false);cancel.Dispose();cancel=null;
+        if (closing) Close();
+    }
+    static void CheckSpace(Acquisition a) {
+        string root=Path.GetPathRoot(Path.GetFullPath(a.Folder));
+        if (!String.IsNullOrEmpty(root) && !root.StartsWith(@"\\")) {
+            var drive=new DriveInfo(root);
+            if (drive.IsReady && drive.AvailableFreeSpace<((long)a.Count*(a.Csv?52:4)+64L*1024*1024))
+                throw new IOException("保存に必要な空き容量が不足しています。");
+        }
+    }
     internal async Task Perform(bool probe,string exe,bool testing) {
         if (cancel!=null) return;
         var a=new Acquisition {Hz=Acquisition.Rates[rate.SelectedIndex]*1000000,Count=Acquisition.Depths[count.SelectedIndex],
-            Millivolts=(int)(threshold.Value*1000),Csv=csv.Checked,Resource=resource.Text,Folder=folder.Text.Trim().Trim('"')};
+            Channel=triggerChannel.SelectedIndex,Edge=triggerMode.SelectedIndex,Millivolts=(int)(threshold.Value*1000),Csv=csv.Checked,Resource=resource.Text,Folder=folder.Text.Trim().Trim('"')};
         cancel=new CancellationTokenSource();
-        foreach (Control c in locked) c.Enabled=false;
-        stop.Enabled=true; logs.Enabled=false; open.Enabled=false;
+        SetBusy(true);
+        int max=probe?1:(int)repeats.Value,completed=0;
         journal.Clear();summary.Clear();lastFolder=lastLog="";
         State(probe?"USB 接続を確認中…":"USB 取得中…",ink);
         try {
@@ -181,6 +259,9 @@ internal sealed class MainWindow : Form {
             Directory.CreateDirectory(logdir);
             lastLog=Path.Combine(logdir,"U3_"+DateTime.Now.ToString("yyyyMMdd_HHmmss_fff",CultureInfo.InvariantCulture)+"_"+Guid.NewGuid().ToString("N").Substring(0,5)+".log");
             if (!testing) try {File.WriteAllLines(Device.Settings,new[]{a.Resource,a.Folder});} catch (Exception) {}
+            if (!testing && !probe) try {
+                File.WriteAllLines(Path.Combine(Device.AppDir,"capture020.txt"),new[]{(a.Hz/1000000).ToString(),a.Count.ToString(),a.Millivolts.ToString(),a.Csv?"1":"0"});
+            } catch(Exception) {}
             string status=await Task.Run(delegate {
                 using(var f=new StreamWriter(lastLog,false,new UTF8Encoding(true))) {
                     f.AutoFlush=true;
@@ -191,17 +272,31 @@ internal sealed class MainWindow : Form {
                         lock(sync) {
                             try {f.WriteLine(line);} catch(IOException) {logFailed=true;}
                             BeginInvoke(new Action<string>(Append),line);
+                            if (s.StartsWith("WAIT_EDGE")) BeginInvoke(new Action(delegate { State("トリガー待ち    D"+a.Channel+(a.Edge==1?" ↑":" ↓")+"    中止できます",ink); }));
+                            if (s=="STAGE DATA") BeginInvoke(new Action(delegate {State("USB データ受信中…",ink);}));
+                            if (s=="STAGE SAVE") BeginInvoke(new Action(delegate {State("データを保存中…",ink);}));
                         }
                     };
                     try {
                         write("U3 Direct "+Acquisition.Version+"  "+(probe?"--probe":a.Arguments)+"  Windows "+Environment.OSVersion.Version);
                         try {write(Device.WindowsDriver());} catch(Exception) {write("Windows USB 列挙情報なし");}
-                        Summary result;
-                        lastFolder=Device.Execute(a,probe,exe,write,cancel.Token,out result);
-                        if (probe) return "USB 接続を確認しました。次に「取得して保存」を押してください。";
-                        write("保存完了  "+Path.GetFileName(lastFolder)+"   CSV rows="+result.Rows);
-                        BeginInvoke(new Action(delegate {summary.Text=result.Report();}));
-                        return "保存完了    "+a.Count.ToString("N0")+" サンプル / ch    "+Path.GetFileName(lastFolder);
+                        do {
+                            cancel.Token.ThrowIfCancellationRequested();
+                            if (!probe) CheckSpace(a);
+                            Summary result;
+                            string saved=Device.Execute(a,probe,exe,write,cancel.Token,out result);
+                            if (probe) {
+                                write("接続確認完了  EXIT 0 は正常終了です。");
+                                return "接続確認完了    次に「2 取得して保存」を押してください。";
+                            }
+                            lastFolder=saved;completed++;
+                            string report=result.Report(),progress="保存完了 "+completed+" 回    "+Path.GetFileName(saved);
+                            write(progress+"   CSV rows="+result.Rows);
+                            BeginInvoke(new Action(delegate {summary.Text=report;State(progress,green);}));
+                            if (max!=0 && completed>=max) break;
+                            if (cancel.Token.WaitHandle.WaitOne(300)) cancel.Token.ThrowIfCancellationRequested();
+                        } while (true);
+                        return "保存完了    "+completed+" 回    "+a.Count.ToString("N0")+" 点 / ch    "+Path.GetFileName(lastFolder);
                     } catch(Exception e) {
                         write(e is OperationCanceledException?"CANCELLED":"ERROR "+e.GetType().Name+"  "+e.Message);
                         throw;
@@ -211,15 +306,25 @@ internal sealed class MainWindow : Form {
                 }
             });
             State(status,green);
-        } catch(OperationCanceledException) { State("中止しました。",ink); }
-          catch(Exception ex) { State(ex.Message,red); }
-        finally {
-            foreach (Control c in locked) c.Enabled=true;
-            stop.Enabled=false;logs.Enabled=File.Exists(lastLog);open.Enabled=Directory.Exists(lastFolder);
-            cancel.Dispose();cancel=null;
-            if (closing) Close();
+        } catch(OperationCanceledException) {State("中止しました。保存完了 "+completed+" 回",ink);}
+          catch(Exception ex) { State(ex.Message+(completed>0?"   保存済み "+completed+" 回":""),red); }
+        if (!closing && completed>0 && showWave.Checked) {
+            try {
+                // The last published folder is complete even when the next capture was cancelled.
+                if (cancel.IsCancellationRequested) {cancel.Dispose();cancel=new CancellationTokenSource();}
+                stop.Enabled=true;
+                WaveData wave=await Task.Run(()=>WaveData.Open(Path.Combine(lastFolder,"capture.json"),cancel.Token));
+                if (!closing && !cancel.IsCancellationRequested) ShowWave(wave);
+            } catch(OperationCanceledException) {State("表示を中止しました。保存完了 "+completed+" 回",ink);}
+              catch(Exception ex) {State("保存済み。表示エラー "+ex.Message,red);}
         }
+        Finish();
     }
+    internal void Options(int rateMHz,int repetitions,int edge,int ch) {
+        rate.SelectedIndex=Array.IndexOf(Acquisition.Rates,rateMHz);
+        triggerMode.SelectedIndex=edge;triggerChannel.SelectedIndex=ch;repeats.Value=repetitions;
+    }
+    internal void CancelRun() {if (cancel!=null) cancel.Cancel();}
     async void Run(bool probe) { await Perform(probe,Device.Helper,false); }
     internal void TestFolder(string path) {folder.Text=path;}
     internal string TestStatus {get {return state.Text;}}

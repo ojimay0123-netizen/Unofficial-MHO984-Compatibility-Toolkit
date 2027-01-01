@@ -9,7 +9,8 @@
 #include <stdint.h>
 static unsigned char handle[8],device[8],dest;
 static int armed, started, header_seen;
-static unsigned samples, offset;
+static unsigned samples, offset, trigpos;
+static int invert15;
 static libusb_device *list[2]={(libusb_device*)device,NULL};
 static int fault(const char *s) { const char *p=getenv("U3_TEST"); return p && strcmp(p,s)==0; }
 ssize_t LIBUSB_CALL libusb_get_device_list(libusb_context *c,libusb_device ***l) { *l=list;return 1; }
@@ -45,12 +46,24 @@ int LIBUSB_CALL libusb_bulk_transfer(libusb_device_handle *h,unsigned char ep,un
         if (len<40 || p[0]!=0xf5a5 || p[1]!=0xf5a5 || p[7]!=0x0302) return -1;
         samples=((unsigned)p[8]+((unsigned)p[9]<<16))*16;
         if (!samples || (samples%1024)) return -1;
+        if (fault("rise500") || fault("fall250") || fault("invalid-trigger") || fault("wait")) {
+            int falling=fault("fall250");invert15=falling;
+            uint16_t bit=falling?0x8000:1;
+            if (len<212 || !(p[3]&1) || p[5]!=1 || p[6]!=(falling?256:0) ||
+                p[23]!=0x40a0 || p[24]!=(uint16_t)~bit || p[56]!=(falling?0:bit) || p[88]!=bit)
+                return -1;
+            trigpos=p[11]+((unsigned)p[12]<<16);
+            if (trigpos!=samples/2) return -1;
+            if (!falling) trigpos++; /* D0 rising on odd samples */
+        }
         armed=1;
     } else if (ep==0x86 && started) {
         memset(buf,0,len);
         if (!header_seen) {
             if (len!=1024) return -1;
+            if (fault("wait")) { *got=0; return LIBUSB_ERROR_TIMEOUT; }
             memset(buf,0x55,4);header_seen=1;
+            if (trigpos && !fault("invalid-trigger")) { memcpy(buf+4,&trigpos,4);buf[20]=1; }
         } else {
             if (fault("unplug")) return LIBUSB_ERROR_NO_DEVICE;
             if (fault("exit")) exit(99);
@@ -58,6 +71,7 @@ int LIBUSB_CALL libusb_bulk_transfer(libusb_device_handle *h,unsigned char ep,un
             for (int k=0;k<len;k+=128) {
                 for (unsigned c=0;c<16;c++) for (int b=0;b<64;b++) {
                     unsigned t=(offset+k)/2+b;
+                    if (invert15) t^=0x8000;
                     if ((t>>c)&1) buf[k+c*8+b/8]|=1u<<(b%8);
                 }
             }
