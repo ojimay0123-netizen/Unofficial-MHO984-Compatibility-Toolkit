@@ -7,7 +7,7 @@ using System.Threading;
 
 namespace Direct {
 internal sealed class Acquisition {
-    public const string Version = "0.2.1";
+    public const string Version = "0.2.2";
     public const int MinPosition=1, MaxPosition=99, DefaultPosition=50;
     public int Position=DefaultPosition;
     public static bool ValidPosition(int v) {return v>=MinPosition && v<=MaxPosition;}

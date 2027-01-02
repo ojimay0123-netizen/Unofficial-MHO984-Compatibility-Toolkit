@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * U3 Direct 0.2.1 - one device, one buffer, one foreground USB reader.
+ * U3 Direct 0.2.2 - one device, one buffer, one foreground USB reader.
  * Use the DSView constructor and FPGA setup, NOT its all-device scan,
  * asynchronous acquisition, hotplug or libusb_get_pollfds on Windows.
  * Compile dslogic.c here once, for access to its private device factory.
@@ -310,7 +310,7 @@ int main(int argc,char **argv) {
     signal(SIGINT,halt);signal(SIGTERM,halt);
     ds_log_level(XLOG_LEVEL_INFO);
     sr_log_init();
-    LOG("U3 Direct 0.2.1 / libusb %u.%u.%u",libusb_get_version()->major,libusb_get_version()->minor,libusb_get_version()->micro);
+    LOG("U3 Direct 0.2.2 / libusb %u.%u.%u",libusb_get_version()->major,libusb_get_version()->minor,libusb_get_version()->micro);
     int result=2;
     if (argc==2 && !strcmp(argv[1],"--self-test")) result=self_test();
     else if (argc==2 && !strcmp(argv[1],"--probe")) result=run_device(0,0,0,0);

@@ -12,7 +12,7 @@ using System.Globalization;
 using System.Collections.Generic;
 
 [assembly:System.Reflection.AssemblyTitle("U3 Direct")]
-[assembly:System.Reflection.AssemblyVersion("0.2.1.0")]
+[assembly:System.Reflection.AssemblyVersion("0.2.2.0")]
 
 namespace Direct {
 internal sealed class MainWindow : Form {

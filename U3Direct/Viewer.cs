@@ -17,6 +17,16 @@ internal sealed class TraceCanvas : Control {
     int reference,other,dragX,dragStart;
     bool moving;
     public int Start,Span,A,B;
+    internal Measurement Selected {get;private set;}
+    internal bool KeepCursors;
+    internal void SetMeasurement(Measurement window) {
+        Selected=window;
+        Invalidate();
+    }
+    public void ShowMeasurement() {
+        if (Selected==null || Selected.Count==0) return;
+        Window(Selected.First,Selected.Count);
+    }
     public int ManualTrigger {get;private set;}
     public int Zero {get {return ManualTrigger>=0?ManualTrigger:Math.Max(0,data.Trigger);}}
     public void UseA() {ManualTrigger=A;RefreshView();}
@@ -45,7 +55,7 @@ internal sealed class TraceCanvas : Control {
     public void ResetView() {
         int span=data.DefaultSpan;
         int anchor=ManualTrigger>=0 || data.Trigger>=0?Zero:data.Count/2;
-        Window(anchor-span/2,span); ResetCursors();
+        Window(anchor-span/2,span); if(!KeepCursors) ResetCursors();
     }
     public void ResetCursors() {A=Start+Span/3;B=Start+2*Span/3;RefreshView();}
     public void Zoom(double factor,double frac) {
@@ -123,20 +133,23 @@ internal sealed class TraceCanvas : Control {
         int top=Px(48),bottom=Height-Px(32),width=PlotWidth,left=Axis;
         if (bottom-top<lanes.Count*4 || width<20) return;
         int rows=lanes.Count;
+        bool valid=Selected!=null && Selected.Count>0;
+        bool partialRange=valid && Selected.Count<data.Count;
         using(var tint=new SolidBrush(Color.FromArgb(21,43,61)))
         using(var line=new Pen(grid)) {
             for(int j=0;j<rows;j++) {
                 int c=lanes[j],y=top+j*(bottom-top)/rows,h=top+(j+1)*(bottom-top)/rows-y;
                 if(c==reference || c==other) g.FillRectangle(tint,0,y,Width,h);
                 g.DrawLine(line,0,y,left+width,y);
-                var s=data.Signals[c];
+                var s=valid?Selected.Signals[c]:null;
                 Color color=colors[c%4];
-                string label=s.Cycles>0?Units.Frequency(data.Hz/s.Period)+"   "+s.Duty.ToString("0.0")+"%":
-                    s.Edges==0?((data.Values[0]&(1<<c))==0?"Low":"High"):s.Edges.ToString("N0")+" edges";
+                string label=s==null?"—":s.Cycles>0?Units.Frequency(data.Hz/s.Period)+"   "+s.Duty.ToString("0.0")+"%":
+                    s.Edges==0?((data.Values[Selected.First]&(1<<c))==0?"Low":"High"):s.Edges.ToString("N0")+" edges";
                 Caption(g,"D"+c,Px(10),y,Px(40),h,color);
                 Caption(g,label,Px(49),y,left-Px(52),h,muted);
             }
             Caption(g,"入力     周波数  /  Duty",Px(10),0,left-Px(13),Px(30),muted);
+            Caption(g,"左 A  /  右 B   •   ホイールで拡縮",Px(10),Px(24),left-Px(13),Px(20),muted);
             int ticks=Math.Min(10,Math.Max(2,width/Px(120)));
             for (int j=0;j<=ticks;j++) {
                 int i=Start+(int)Math.Round((Span-1)*j/(double)ticks),x=X(i);
@@ -146,6 +159,18 @@ internal sealed class TraceCanvas : Control {
                 Caption(g,Units.Time(data.Seconds(i-Zero)),tx,0,tw,Px(25),muted,true);
             }
             g.DrawLine(line,left,bottom,left+width,bottom);
+        }
+        // Dim only the unused part of the plot background, never the traces.
+        if (partialRange) {
+            int x1=left+(int)((long)width*Math.Max(0,Math.Min(Span,Selected.First-Start))/Span);
+            int x2=left+(int)((long)width*Math.Max(0,Math.Min(Span,Selected.Last+1-Start))/Span);
+            using(var shade=new SolidBrush(Color.FromArgb(110,1,9,16))) {
+                g.FillRectangle(shade,left,top,x1-left,bottom-top);
+                g.FillRectangle(shade,x2,top,left+width-x2,bottom-top);
+            }
+            if(Selected.Last>=Start && Selected.First<Start+Span)
+                using(var gold=new SolidBrush(Color.FromArgb(255,196,87)))
+                    g.FillRectangle(gold,x1,top-Px(3),Math.Max(1,x2-x1),Px(3));
         }
         // Coalesce pixels containing multiple samples, retaining both levels.
         bool dense=Span>width+1;
@@ -192,6 +217,12 @@ internal sealed class TraceCanvas : Control {
         int boxWidth=Math.Min(width,Math.Max(Px(5),(int)((long)Span*width/data.Count)));
         int offset=(int)((long)Start*(width-boxWidth)/Math.Max(1,data.Count-Span));
         using(var teal=new SolidBrush(colors[0])) g.FillRectangle(teal,left+offset,bar,boxWidth,Px(10));
+        if(partialRange) {
+            int x1=left+(int)((long)width*Selected.First/data.Count);
+            int x2=left+(int)((long)width*(Selected.Last+1)/data.Count);
+            using(var gold=new SolidBrush(Color.FromArgb(255,196,87)))
+                g.FillRectangle(gold,x1,bar-Px(6),Math.Max(1,x2-x1),Px(4));
+        }
         OverviewMark(g,data.Trigger,Color.FromArgb(251,145,136),bar);
         OverviewMark(g,ManualTrigger,Color.FromArgb(161,237,139),bar);
     }
@@ -208,7 +239,17 @@ internal sealed class Viewer : Form {
     readonly CheckBox active=new CheckBox();
     readonly Label stats=new Label(),phase=new Label(),cursor=new Label();
     readonly Button resetView,restore;
-    readonly Label origin=new Label();
+    readonly Label origin=new Label(),bounds=new Label();
+    readonly ComboBox scope=new ComboBox();
+    readonly Button fitRange;
+    int lastA=-1,lastB=-1,lastTrigger=-2;
+    bool shown;
+    internal MeasureScope Scope {
+        get {return (MeasureScope)scope.SelectedIndex;}
+        set {scope.SelectedIndex=(int)value;}
+    }
+    internal string BoundsText {get {return bounds.Text;}}
+    internal string StatsText {get {return stats.Text;}}
     readonly float scale;
     readonly Color ink=Color.FromArgb(22,44,64),teal=Color.FromArgb(0,111,97);
     CancellationTokenSource pending;
@@ -267,20 +308,36 @@ internal sealed class Viewer : Form {
         var live=new List<int>();
         for(int i=0;i<16;i++) if(data.Signals[i].Edges>0) live.Add(i);
         reference.SelectedIndex=live.Count>0?live[0]:0;other.SelectedIndex=live.Count>1?live[1]:reference.SelectedIndex==0?1:0;
+        scope.DropDownStyle=ComboBoxStyle.DropDownList;
+        scope.Width=Px(161);scope.AccessibleName="測定区間";
+        scope.Items.AddRange(new object[]{"記録全体","トリガー前","トリガー以降","A–B 間","共通区間（自動）"});
+        Scope=MeasureScope.Entire;
+        fitRange=ActionButton("区間を表示",Plot.ShowMeasurement);
+        fitRange.Enabled=false;
+        bounds.AutoSize=true;bounds.ForeColor=teal;
         row.Controls.AddRange(new Control[]{new Label {AutoSize=true,Text="基準"},reference,new Label {AutoSize=true,Text="比較"},other,
-            new Label {AutoSize=true,Text="  ホイールで拡縮   •   ドラッグで移動   •   左クリック A / 右クリック B   •   測定は記録全体"}});
+            new Label {AutoSize=true,Text="   測定区間",Font=new Font(Font,FontStyle.Bold)},scope,fitRange,bounds});
         foreach(Control c in row.Controls) c.Anchor=AnchorStyles.Left;
         panel.Controls.Add(row,0,4);panel.Controls.Add(stats,0,5);panel.Controls.Add(phase,0,6);
         reference.SelectedIndexChanged+=UpdatePair;other.SelectedIndexChanged+=UpdatePair;
+        scope.SelectedIndexChanged+=UpdatePair;
         active.CheckedChanged+=delegate {Plot.SelectLanes(reference.SelectedIndex,other.SelectedIndex,active.Checked);};
         Plot.ChangedView+=UpdateCursors;
-        Shown+=delegate {UpdatePair(null,null);Plot.Focus();};
-        FormClosing+=delegate {if (pending!=null) pending.Cancel();};
+        Shown+=delegate {shown=true;UpdatePair(null,null);Plot.Focus();};
+        FormClosing+=delegate {shown=false;if (pending!=null) pending.Cancel();};
         UpdateCursors();
     }
     internal bool ActiveOnly {set {active.Checked=value;}}
     internal void Pair(int a,int b) {reference.SelectedIndex=a;other.SelectedIndex=b;}
     internal string PhaseText {get {return phase.Text;}}
+    int Trigger {get {return Plot.ManualTrigger>=0?Plot.ManualTrigger:data.Trigger;}}
+    void ShowBounds() {
+        var m=Plot.Selected;
+        if(m==null || m.Count==0) return;
+        int zero=Plot.Zero;
+        bounds.Text=String.Format("{0} ～ {1}    {2:N0} 点",Units.Time(data.Seconds(m.First-zero)),
+            Units.Time(data.Seconds(m.Last-zero)),m.Count);
+    }
     void UpdateCursors() {
         int zero=Plot.Zero;
         bool manual=Plot.ManualTrigger>=0;
@@ -292,38 +349,73 @@ internal sealed class Viewer : Form {
         cursor.Text=String.Format("A   {0}   [0x{1:X4}]      B   {2}   [0x{3:X4}]      B − A   {4}      1/|Δt|   {5}      表示 {6:N0} 点",
             Units.Time(data.Seconds(Plot.A-zero)),data.Values[Plot.A],Units.Time(data.Seconds(Plot.B-zero)),data.Values[Plot.B],
             Units.Time(delta),delta==0?"—":Units.Frequency(1/Math.Abs(delta)),Plot.Span);
+        bool moved=lastA!=Plot.A || lastB!=Plot.B;
+        bool triggerChanged=lastTrigger!=Trigger;
+        lastA=Plot.A;lastB=Plot.B;lastTrigger=Trigger;
+        if ((Scope==MeasureScope.Between && moved) ||
+            ((Scope==MeasureScope.Before || Scope==MeasureScope.After) && triggerChanged))
+            UpdatePair(null,null);
+        else if(triggerChanged) ShowBounds();
     }
-    string Readout(int c) {
-        var s=data.Signals[c];
+    string Readout(Measurement m,int c) {
+        var s=m.Signals[c];
+        if(s.Edges==0) return "D"+c+"    "+((data.Values[m.First]&(1<<c))==0?"Low":"High")+"    変化 0";
         return "D"+c+"    "+(s.Cycles==0?"完全な周期なし":Units.Frequency(data.Hz/s.Period)+"    周期 "+Units.Time(data.Seconds(s.Period))+
             "    Duty "+s.Duty.ToString("0.00")+"%    High "+Units.Time(data.Seconds(s.High)))+"    変化 "+s.Edges.ToString("N0");
     }
     string Delay(Phase p,double samples) {
         return Units.Time(data.Seconds(samples))+"  ("+p.Degrees(samples).ToString("0.00")+"°)";
     }
+    void Present(Measurement result,int a,int b) {
+        Plot.SetMeasurement(result);
+        fitRange.Enabled=result.Count>0;
+        if(result.Error!=null) {
+            bounds.Text=result.Error;
+            stats.Text="D"+a+"    —"+Environment.NewLine+"D"+b+"    —";
+            phase.Text="位相差  —";
+            return;
+        }
+        ShowBounds();
+        stats.Text=Readout(result,a)+Environment.NewLine+Readout(result,b);
+        var p=result.Phase;
+        if(p!=null) {
+            phase.Text=String.Format("D{0} → D{1}（＋は遅れ）    立上り {2}    立下り {3}    High 中心 {4}    {5:N0} 組",
+                a,b,Delay(p,p.Rise),Delay(p,p.Fall),Delay(p,p.Center),p.Pairs);
+        } else {
+            var x=result.Signals[a];var y=result.Signals[b];
+            string message=a==b?"異なる 2 ch を選んでください。":
+                x.Cycles<1 || y.Cycles<1?"区間内で両方の ch に 2 回以上の立ち上がりが必要です。":
+                Math.Abs(x.Cycles-y.Cycles)>1 && Scope==MeasureScope.Entire?"周期数が異なります。「共通区間（自動）」をお試しください。":
+                "区間内で対応する安定したパルスを確認できません。";
+            phase.Text="位相差  —   "+message;
+        }
+    }
     async void UpdatePair(object sender,EventArgs e) {
         int a=reference.SelectedIndex,b=other.SelectedIndex;
-        if (a<0 || b<0 || IsDisposed || Disposing) return;
+        if (!shown || a<0 || b<0 || scope.SelectedIndex<0 || IsDisposed || Disposing) return;
+        var mode=Scope;
+        int trigger=Trigger,left=Plot.A,right=Plot.B;
+        Plot.KeepCursors=mode==MeasureScope.Between;
         Plot.SelectLanes(a,b,active.Checked);
-        stats.Text=Readout(a)+Environment.NewLine+Readout(b);
         if (pending!=null) pending.Cancel();
         var source=new CancellationTokenSource();pending=source;
-        phase.Text="位相差を計算中…";
         try {
-            // Small records and same-channel selections require no thread switch.
-            Phase p=null;
-            if (a!=b) {
-                if (data.Count<=65536) p=data.Measure(a,b,source.Token);
-                else p=await Task.Run(()=>data.Measure(a,b,source.Token));
+            Measurement result;
+            if(data.Count<=65536 || (mode==MeasureScope.Between && Math.Abs(right-left)<65536)) {
+                result=data.Analyze(mode,trigger,left,right,a,b,source.Token);
+            } else {
+                Plot.SetMeasurement(null);fitRange.Enabled=false;
+                bounds.Text="測定中…";phase.Text="位相差  —";stats.Text="—"+Environment.NewLine+"—";
+                result=await Task.Run(()=>data.Analyze(mode,trigger,left,right,a,b,source.Token));
             }
-            if (pending==source && !IsDisposed && !Disposing && !source.IsCancellationRequested)
-                phase.Text=p==null?"位相差  —   周期のそろった異なる 2 ch を選択してください。":
-                    String.Format("D{0} → D{1}（＋は遅れ）    立上り {2}    立下り {3}    High 中心 {4}    {5:N0} 組",
-                        a,b,Delay(p,p.Rise),Delay(p,p.Fall),Delay(p,p.Center),p.Pairs);
+            if (pending==source && shown && !IsDisposed && !Disposing && !source.IsCancellationRequested)
+                Present(result,a,b);
         } catch(OperationCanceledException) {}
-          catch(Exception ex) { if (pending==source && !IsDisposed && !Disposing && !source.IsCancellationRequested) phase.Text=ex.Message; }
+          catch(Exception ex) {
+            if (pending==source && shown && !IsDisposed && !Disposing && !source.IsCancellationRequested)
+                Present(new Measurement("測定エラー  "+ex.Message),a,b);
+          }
         finally {if (pending==source) pending=null;source.Dispose();}
     }
 }
 }
-

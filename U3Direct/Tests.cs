@@ -95,6 +95,95 @@ internal static class Tests {
         }
         Check(v.PhaseText.Contains(target),"Expected "+target+" but read "+v.PhaseText);
     }
+    static void TestSections() {
+        var token=CancellationToken.None;
+        var demo=WaveData.Demo();
+        var ab=demo.Analyze(MeasureScope.Between,-1,400,100,0,1,token);
+        Check(ab.Count==301 && ab.First==100 && ab.Last==400 && ab.Signals[0].Edges==7 &&
+              ab.Signals[0].Duty==50 && ab.Signals[0].High==50 && ab.Signals[0].Cycles==3 &&
+              ab.Phase.Pairs==3 && ab.Phase.Degrees(ab.Phase.Center)==90,"Inclusive reversed A-B");
+        var shortAB=demo.Analyze(MeasureScope.Between,-1,100,249,0,1,token);
+        Check(shortAB.Phase.Pairs==1 && shortAB.Signals[0].Edges==3,"Do not pair falls beyond B");
+        Check(demo.Analyze(MeasureScope.Between,-1,201,201,0,1,token).Count==0,"A=B");
+        Check(demo.Analyze(MeasureScope.Before,-1,0,0,0,1,token).Count==0,"Need T");
+        Check(demo.Analyze(MeasureScope.Before,0,0,0,0,1,token).Count==0,"No samples before first point");
+        var tail=demo.Analyze(MeasureScope.After,demo.Count-1,0,0,0,1,token);
+        Check(tail.Count==1 && tail.Phase==null && tail.Signals[0].Cycles==0,"Last point");
+        Check(demo.Analyze(MeasureScope.Shared,-1,0,0,0,0,token).Error!=null,"Same channel");
+        Check(demo.Analyze(MeasureScope.Shared,-1,0,0,0,15,token).Error!=null,"Flat channel");
+        // Two non-overlapping bursts and a third, partially overlapping channel.
+        var burst=new ushort[5000];
+        for(int i=0;i<burst.Length;i++) {
+            if((i>=100 && i<1000 || i>=3000 && i<4800) && i%100<50) burst[i]|=1;
+            if(i>=1200 && i<2800 && i%100<50) burst[i]|=2;
+            if(i>=300 && i<4400 && i%100<50) burst[i]|=4;
+        }
+        var piece=new WaveData(burst,100000000,1500,"分離した信号",-1,-1,"immediate",token);
+        Check(piece.Analyze(MeasureScope.Shared,-1,0,0,0,1,token).Error!=null,"Gap must not bridge bursts");
+        var best=piece.Analyze(MeasureScope.Shared,-1,0,0,0,2,token);
+        Check(best.First==3000 && best.Last==4350 && best.Phase.Pairs==14 && best.Phase.Center==0,"Longest overlap");
+        using(var v=new Viewer(piece)) {
+            v.Show();Application.DoEvents();v.Scope=MeasureScope.Before;
+            Check(v.BoundsText.Contains("仮T") && v.Plot.Selected.Count==0,"Immediate needs manual T");
+            v.Plot.A=1200;v.Plot.UseA();
+            Check(v.Plot.Selected.Last==1199 && v.StatsText.Contains("Low"),"Before virtual trigger");
+            v.Scope=MeasureScope.After;
+            Check(v.Plot.Selected.Signals[1].First==1200 && v.Plot.Selected.First==1200,"Include virtual T");
+            v.Plot.RestoreZero();
+            Check(v.Plot.Selected.Count==0 && v.BoundsText.Contains("仮T"),"Remove virtual trigger");
+            v.Scope=MeasureScope.Between;
+            v.Plot.A=600;v.Plot.B=200;v.Plot.Window(0,900);
+            Check(v.Plot.Selected.Count==401 && v.Plot.Selected.Signals[0].Period==100,"A/B cursor updates");
+            v.Plot.ShowMeasurement();
+            Check(v.Plot.Start==200 && v.Plot.Span==401,"Fit bounds");
+            v.Plot.ResetView();Check(v.Plot.A==600 && v.Plot.B==200,"Keep measurement while recentering");
+            v.Plot.B=600;v.Plot.Window(0,900);
+            Check(v.Plot.Selected.Count==0 && v.BoundsText.Contains("別の位置"),"Equal cursor explanation");
+            v.Scope=MeasureScope.Shared;
+            Check(v.Plot.Selected.Count==0 && v.PhaseText.Contains("—"),"No stale measurement");
+            v.Pair(0,2);Check(v.Plot.Selected.First==3000 && v.Plot.Selected.Last==4350,"Recompute common after channel change");
+            v.Close();
+        }
+        // Artificial late D0, free-running D1, exactly 12 samples advance in 50.
+        var values=new ushort[1<<22];
+        int t=values.Length*92/100/50*50;
+        for(int i=0;i<values.Length;i++)
+            values[i]=(ushort)((i>=t && i%50<25?1:0)+((i+12)%50<25?2:0));
+        var w=new WaveData(values,500000000,1650,"試験信号（模擬データ）",t,0,"rising",token,92);
+        var before=w.Analyze(MeasureScope.Before,t,0,0,0,1,token);
+        var after=w.Analyze(MeasureScope.After,t,0,0,0,1,token);
+        Check(before.Signals[0].Edges==0 && before.Phase==null && before.Signals[1].Period==50,"Pre trigger");
+        Check(before.Count+after.Count==values.Length && after.Signals[0].First==t && after.Signals[0].Duty==50,"Partition at T");
+        for(int c=0;c<16;c++)
+            Check(before.Signals[c].Edges+after.Signals[c].Edges==w.Signals[c].Edges,"Edge partition");
+        Check(w.Measure(0,1,token)==null && after.Phase.Center==-12 && after.Phase.Pairs==6710,"Overlap after T");
+        bool stopped=false;
+        try {w.Analyze(MeasureScope.Shared,t,0,0,0,1,new CancellationToken(true));}
+        catch(OperationCanceledException) {stopped=true;}
+        Check(stopped,"Cancellation");
+        using(var v=new Viewer(w)) {
+            v.Show();Application.DoEvents();
+            v.ActiveOnly=true;
+            v.ClientSize=new Size(1230,735);
+            v.Scope=MeasureScope.Before;v.Scope=MeasureScope.After;v.Scope=MeasureScope.Shared;
+            WaitPhase(v,"-86.40");
+            Check(v.Plot.Selected.First==t && v.Plot.Selected.Phase.Pairs==6710,"Common measurement");
+            v.Plot.ResetView();Application.DoEvents();Shot(v,"scope-shared.png");
+            v.Scope=MeasureScope.After;v.Plot.Window(0,w.Count);WaitPhase(v,"-86.40");
+            Check(v.Plot.Selected.Last==w.Count-1,"After T ends at last sample");
+            v.Plot.ResetView();v.Plot.A=t+30;v.Plot.B=t+180;
+            v.Scope=MeasureScope.Between;Application.DoEvents();
+            Check(v.Plot.Selected.Count==151 && v.Plot.Selected.Phase.Pairs==3,"Selected 3 pulses");
+            Shot(v,"scope-ab.png");
+            v.Pair(1,0);WaitPhase(v,"(86.40");
+            v.Scope=MeasureScope.Shared;v.Scope=MeasureScope.Before;v.Scope=MeasureScope.Entire;
+            WaitPhase(v,"共通区間");
+            Check(v.Plot.Selected.Count==w.Count,"Last request wins");
+            v.Scope=MeasureScope.Shared;
+            v.Close();Pump(Task.Delay(150));
+        }
+        Console.WriteLine("PASS: five measurement scopes, edge ownership, A/B limits, missing and virtual T, disconnected bursts, late D0, signed phase, 6710 pairs, cancellation");
+    }
     static void TestLongWave(string root) {
         Console.WriteLine("TEST: 1,048,576 samples per channel / 0.1.0 format");
         using (var watchdog=new System.Threading.Timer(delegate(object state) {
@@ -298,6 +387,7 @@ internal static class Tests {
                 w.Show();Application.DoEvents();
                 Shot(w,"start.png");
                 TestWave();
+                TestSections();
                 for(int pass=0;pass<3;pass++) TestLongWave(Path.Combine(dir,"legacy-"+pass));
                 string cases=Path.Combine(dir,"position-tests");Directory.CreateDirectory(cases);
                 TestPositions(w,exe,cases);

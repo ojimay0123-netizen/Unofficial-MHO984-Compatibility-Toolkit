@@ -32,6 +32,17 @@ internal sealed class Phase {
         return v-360.0*Math.Floor((v+180.0)/360.0);
     }
 }
+internal enum MeasureScope { Entire, Before, After, Between, Shared }
+internal sealed class Measurement {
+    // Both endpoints are included. Position i owns the transition from i-1 to i.
+    public int First,Last;
+    public int Count {get {return Last-First+1;}}
+    public SignalStats[] Signals;
+    public Phase Phase;
+    public string Error;
+    public Measurement(int first,int last) {First=first;Last=last;}
+    public Measurement(string error) {First=0;Last=-1;Error=error;}
+}
 internal sealed class WaveData {
     public readonly ushort[] Values;
     readonly ushort[] changes;
@@ -45,17 +56,25 @@ internal sealed class WaveData {
         Values=values;Hz=hz;Millivolts=mv;Name=name;Trigger=trigger;TriggerChannel=channel;Mode=mode;
         RequestedPosition=requested;
         if (Count<2 || hz<=0) throw new InvalidDataException("波形の長さまたはレートが不正です。");
-        var lowest=new byte[65536];
-        for(int i=2;i<lowest.Length;i+=2) lowest[i]=(byte)(lowest[i>>1]+1);
-        for(int c=0;c<16;c++) Signals[c]=new SignalStats();
         changes=new ushort[(Count+63)/64];
-        for(int i=1;i<Count;i++) {
-            if ((i&32767)==0) stop.ThrowIfCancellationRequested();
-            int v=values[i],diff=v^values[i-1];
-            changes[i>>6]|=(ushort)diff;
+        Scan(0,Count-1,Signals,changes,stop);
+    }
+    static readonly byte[] lowest=LowestBits();
+    static byte[] LowestBits() {
+        var result=new byte[65536];
+        for(int i=2;i<result.Length;i+=2) result[i]=(byte)(result[i>>1]+1);
+        return result;
+    }
+    void Scan(int first,int last,SignalStats[] signals,ushort[] index,CancellationToken stop) {
+        stop.ThrowIfCancellationRequested();
+        for(int c=0;c<16;c++) signals[c]=new SignalStats();
+        for(int i=Math.Max(1,first);i<=last;i++) {
+            if ((i&16383)==0) stop.ThrowIfCancellationRequested();
+            int v=Values[i],diff=v^Values[i-1];
+            if(index!=null) index[i>>6]|=(ushort)diff;
             while(diff!=0) {
                 int c=lowest[diff];
-                Signals[c].Transition(i,(v&(1<<c))!=0);
+                signals[c].Transition(i,(v&(1<<c))!=0);
                 diff&=diff-1;
             }
         }
@@ -76,31 +95,128 @@ internal sealed class WaveData {
             return p==Double.MaxValue ? Count : Math.Min(Count,Math.Max(64,(int)Math.Ceiling(p*8)));
         }
     }
-    static int Next(ushort[] v,int bit,int start,bool high,CancellationToken stop) {
-        for (int i=start;i<v.Length;i++) {
-            if ((i&65535)==0) stop.ThrowIfCancellationRequested();
-            if (((v[i]&bit)!=0)==high) return i;
+    int Next(int bit,int start,bool high,int end,CancellationToken stop) {
+        for (int i=start;i<end;i++) {
+            if ((i&16383)==0) stop.ThrowIfCancellationRequested();
+            if (((Values[i]&bit)!=0)==high) return i;
         }
-        return v.Length;
+        return end;
+    }
+    int NextRise(int bit,int rise,int end,CancellationToken stop) {
+        int fall=Next(bit,rise+1,false,end,stop);
+        return Next(bit,fall+1,true,end,stop);
+    }
+    // Sample periods by cycle number, not by elapsed time. A long idle gap
+    // then has the weight of one cycle. Storage is bounded for deep buffers.
+    int TypicalPeriod(int c,CancellationToken stop) {
+        SignalStats s=Signals[c];
+        int stride=(s.Cycles+256)/257;
+        int[] periods=new int[257];
+        int count=0,prev=s.First;
+        for (int i=0;i<s.Cycles;i++) {
+            int rise=NextRise(1<<c,prev,Count,stop);
+            if(i%stride==0) periods[count++]=rise-prev;
+            prev=rise;
+        }
+        Array.Sort(periods,0,count);
+        return periods[(count-1)/2];
+    }
+    struct Train {
+        public int Start,Last;
+        public Train(int start,int last) {Start=start;Last=last;}
+    }
+    IEnumerable<Train> Trains(int c,CancellationToken stop) {
+        if(Signals[c].Cycles<1) yield break;
+        int bit=1<<c,period=TypicalPeriod(c,stop);
+        int first=-1,last=-1,rises=0;
+        for(int i=1;i<Count;i++) {
+            if((i&16383)==0) stop.ThrowIfCancellationRequested();
+            if(((Values[i]^Values[i-1])&bit)==0) continue;
+            if(first<0 || 2*(i-last)>3*period) {
+                if(rises>=2) yield return new Train(first,last);
+                first=i;rises=0;
+            }
+            if((Values[i]&bit)!=0) rises++;
+            last=i;
+        }
+        if(rises>=2) yield return new Train(first,last);
+    }
+    bool HasCycle(int c,int first,int last,CancellationToken stop) {
+        int rises=0,bit=1<<c;
+        for(int i=first;i<=last;i++) {
+            if((i&16383)==0) stop.ThrowIfCancellationRequested();
+            if((Values[i]&bit)!=0 && (Values[i-1]&bit)==0 && ++rises==2) return true;
+        }
+        return false;
+    }
+    // Intersect sorted, disjoint pulse trains. Never concatenate bursts.
+    Measurement Shared(int a,int b,CancellationToken stop) {
+        if(a==b) return new Measurement("共通区間には異なる 2 ch を選んでください。");
+        Measurement best=new Measurement("2 ch に完全な周期が重なる区間がありません。");
+        using(var x=Trains(a,stop).GetEnumerator())
+        using(var y=Trains(b,stop).GetEnumerator()) {
+            bool moreX=x.MoveNext(),moreY=y.MoveNext();
+            while(moreX && moreY) {
+                var u=x.Current;var v=y.Current;
+                int first=Math.Max(u.Start,v.Start),last=Math.Min(u.Last,v.Last);
+                if(last-first+1>best.Count && HasCycle(a,first,last,stop) && HasCycle(b,first,last,stop))
+                    best=new Measurement(first,last);
+                if(u.Last<=v.Last) moreX=x.MoveNext();
+                if(v.Last<=u.Last) moreY=y.MoveNext();
+            }
+        }
+        return best;
+    }
+    Measurement Resolve(MeasureScope scope,int trigger,int left,int right,int a,int b,CancellationToken stop) {
+        switch(scope) {
+        case MeasureScope.Entire: return new Measurement(0,Count-1);
+        case MeasureScope.Before:
+        case MeasureScope.After:
+            if(trigger<0 || trigger>=Count) return new Measurement("即時取得です。A を置き「A を仮T に」を押してください。");
+            if(scope==MeasureScope.After) return new Measurement(trigger,Count-1);
+            if(trigger==0) return new Measurement("T より前にサンプルがありません。");
+            return new Measurement(0,trigger-1);
+        case MeasureScope.Between:
+            if(left==right) return new Measurement("A と B を別の位置に置いてください。");
+            if(Math.Min(left,right)<0 || Math.Max(left,right)>=Count) throw new ArgumentOutOfRangeException();
+            return new Measurement(Math.Min(left,right),Math.Max(left,right));
+        case MeasureScope.Shared: return Shared(a,b,stop);
+        default: throw new ArgumentOutOfRangeException("scope");
+        }
+    }
+    public Measurement Analyze(MeasureScope scope,int trigger,int left,int right,int a,int b,CancellationToken stop) {
+        stop.ThrowIfCancellationRequested();
+        var window=Resolve(scope,trigger,left,right,a,b,stop);
+        if(window.Error!=null) return window;
+        if(window.Count==Count) window.Signals=Signals;
+        else {
+            window.Signals=new SignalStats[16];
+            Scan(window.First,window.Last,window.Signals,null,stop);
+        }
+        window.Phase=Pair(a,b,window.Signals,window.Last+1,stop);
+        return window;
     }
     public Phase Measure(int reference,int other,CancellationToken stop) {
+        return Pair(reference,other,Signals,Count,stop);
+    }
+    Phase Pair(int reference,int other,SignalStats[] stats,int end,CancellationToken stop) {
         if (reference==other) return null;
-        SignalStats a=Signals[reference],b=Signals[other];
+        SignalStats a=stats[reference],b=stats[other];
         if (a.Cycles<1 || b.Cycles<1 || Math.Abs(a.Cycles-b.Cycles)>1 ||
             Math.Abs(a.Period-b.Period)>0.02*a.Period) return null;
         int ma=1<<reference, mb=1<<other, ra=a.First,rb=b.First, count=0;
         double period=a.Period,initial=rb-ra;
-        if (initial>period/2) ra=Next(Values,ma,Next(Values,ma,ra+1,false,stop)+1,true,stop);
-        else if (initial< -period/2) rb=Next(Values,mb,Next(Values,mb,rb+1,false,stop)+1,true,stop);
+        if (initial>period/2) ra=NextRise(ma,ra,end,stop);
+        else if (initial< -period/2) rb=NextRise(mb,rb,end,stop);
         initial=rb-ra;
         long sumR=0,sumF=0;
-        while (ra<Count && rb<Count) {
-            int fa=Next(Values,ma,ra+1,false,stop),fb=Next(Values,mb,rb+1,false,stop);
-            if (fa>=Count || fb>=Count) break;
+        while (ra<end && rb<end) {
+            int fa=Next(ma,ra+1,false,end,stop),fb=Next(mb,rb+1,false,end,stop);
+            if (fa>=end || fb>=end) break;
             if (Math.Abs(rb-ra-initial)>period/2 || Math.Abs(rb-ra)>period*0.75) return null;
             sumR+=rb-ra;sumF+=fb-fa;count++;
-            ra=Next(Values,ma,fa+1,true,stop);
-            rb=Next(Values,mb,fb+1,true,stop);
+            ra=Next(ma,fa+1,true,end,stop);
+            rb=Next(mb,fb+1,true,end,stop);
         }
         if (count<1 || count<Math.Max(a.Cycles,b.Cycles)-1) return null;
         return new Phase {Pairs=count,Period=period,Rise=(double)sumR/count,Fall=(double)sumF/count};
