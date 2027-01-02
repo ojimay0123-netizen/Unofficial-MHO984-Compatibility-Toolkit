@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later
- * U3 Direct 0.2.0 - one device, one buffer, one foreground USB reader.
+ * U3 Direct 0.2.1 - one device, one buffer, one foreground USB reader.
  * Use the DSView constructor and FPGA setup, NOT its all-device scan,
  * asynchronous acquisition, hotplug or libusb_get_pollfds on Windows.
  * Compile dslogic.c here once, for access to its private device factory.
@@ -18,7 +18,8 @@
 #define LOG(...) do { fprintf(stderr,__VA_ARGS__); fputc('\n',stderr); fflush(stderr); } while (0)
 static volatile sig_atomic_t interrupted;
 /* One worker serves one acquisition. edge is zero for immediate capture. */
-static int edge, channel;
+static int edge, channel, pretrigger=50;
+static int valid_position(int p) { return p>=1 && p<=99; }
 static void halt(int sig) { (void)sig; interrupted=1; }
 static int stopped(void) { return interrupted || g_file_test("cancel.flag",G_FILE_TEST_EXISTS); }
 static const struct DSL_profile *profile_for(int speed) {
@@ -90,9 +91,10 @@ static int prepare_logic(struct sr_dev_inst *s,int hz,int n) {
         dsl_header_size(d)!=1024 || ds_trigger_set_en(FALSE)!=SR_OK) return 21;
     if (edge) {
         const char letter = edge==1 ? 'R' : 'F';
-        if (ds_trigger_set_mode(SIMPLE_TRIGGER)!=SR_OK || ds_trigger_set_pos(50)!=SR_OK ||
+        if (!valid_position(pretrigger) || ds_trigger_set_mode(SIMPLE_TRIGGER)!=SR_OK ||
+            ds_trigger_set_pos((uint16_t)pretrigger)!=SR_OK || ds_trigger_get_pos()!=pretrigger ||
             ds_trigger_probe_set(channel,letter,'X')!=SR_OK || ds_trigger_set_en(TRUE)!=SR_OK) return 21;
-        LOG("EDGE D%d %c pretrigger=50%%",channel,letter);
+        LOG("EDGE D%d %c pretrigger=%d%%",channel,letter,pretrigger);
     }
     d->cb_data=s; d->actual_samples=n; d->actual_bytes=2ULL*n;
     return dsl_configure_probes(s)==SR_OK?0:21;
@@ -279,12 +281,12 @@ static int self_test(void) {
         if (prepare_logic(s,10000000,65536)) return 55;
         if (!valid(125000000,65536,1650) || !valid(250000000,65536,1650) ||
             !valid(500000000,65536,1650) || valid(200000000,65536,1650)) return 65;
-        edge=i+1;channel=i?15:0;
+        edge=i+1;channel=i?15:0;pretrigger=i?99:1;
         if (prepare_logic(s,i?500000000:250000000,65536) ||
-            !ds_trigger_get_en() || ds_trigger_get_pos()!=50 ||
+            !ds_trigger_get_en() || ds_trigger_get_pos()!=pretrigger ||
             ds_trigger_get_edge0(TriggerStages,15,0,FALSE,FALSE)!=(1u<<channel) ||
             ds_trigger_get_value0(TriggerStages,15,0,FALSE,FALSE)!=(i?0:1)) return 66;
-        edge=0;
+        edge=0;pretrigger=50;
         ds_trigger_destroy();
         if (ds_trigger_init()!=SR_OK) return 67;
         sr_dev_inst_free(s);
@@ -308,17 +310,19 @@ int main(int argc,char **argv) {
     signal(SIGINT,halt);signal(SIGTERM,halt);
     ds_log_level(XLOG_LEVEL_INFO);
     sr_log_init();
-    LOG("U3 Direct 0.2.0 / libusb %u.%u.%u",libusb_get_version()->major,libusb_get_version()->minor,libusb_get_version()->micro);
+    LOG("U3 Direct 0.2.1 / libusb %u.%u.%u",libusb_get_version()->major,libusb_get_version()->minor,libusb_get_version()->micro);
     int result=2;
     if (argc==2 && !strcmp(argv[1],"--self-test")) result=self_test();
     else if (argc==2 && !strcmp(argv[1],"--probe")) result=run_device(0,0,0,0);
-    else if ((argc==5 || argc==7) && !strcmp(argv[1],"--capture")) {
+    else if ((argc==5 || argc==7 || argc==8) && !strcmp(argv[1],"--capture")) {
         int hz=argnum(argv[2]),n=argnum(argv[3]),mv=argnum(argv[4]);
-        if (argc==7) { channel=argnum(argv[5]);edge=argnum(argv[6]); }
-        if (valid(hz,n,mv) && (argc==5 || (channel>=0 && channel<16 && (edge==1 || edge==2))))
+        if (argc>=7) { channel=argnum(argv[5]);edge=argnum(argv[6]); }
+        if (argc==8) pretrigger=argnum(argv[7]);
+        if (valid(hz,n,mv) && valid_position(pretrigger) &&
+            (argc==5 || (channel>=0 && channel<16 && (edge==1 || edge==2))))
             result=run_device(1,hz,n,mv);
     }
-    if (result==2) LOG("Usage: u3usb --probe | --capture HZ SAMPLES MILLIVOLTS [CHANNEL 1=rise/2=fall] | --self-test");
+    if (result==2) LOG("Usage: u3usb --probe | --capture HZ SAMPLES MILLIVOLTS [CHANNEL 1=rise/2=fall [PRE_PERCENT 1..99]] | --self-test");
     sr_log_uninit();
     LOG("RESULT %d",result);
     return result;

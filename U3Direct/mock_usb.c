@@ -52,10 +52,16 @@ int LIBUSB_CALL libusb_bulk_transfer(libusb_device_handle *h,unsigned char ep,un
             if (len<212 || !(p[3]&1) || p[5]!=1 || p[6]!=(falling?256:0) ||
                 p[23]!=0x40a0 || p[24]!=(uint16_t)~bit || p[56]!=(falling?0:bit) || p[88]!=bit)
                 return -1;
+            const char *expected=getenv("U3_TEST_POSITION");
+            unsigned percent=expected?(unsigned)atoi(expected):50;
+            unsigned target=(unsigned)((uint64_t)samples*percent/100)&~63u;
             trigpos=p[11]+((unsigned)p[12]<<16);
-            if (trigpos!=samples/2) return -1;
+            if (p[10]!=0x0502 || trigpos!=target) {
+                fprintf(stderr,"Unexpected FPGA position: %u vs %u\n",trigpos,target);
+                return -1;
+            }
             if (!falling) trigpos++; /* D0 rising on odd samples */
-        }
+        } else if (p[3]&1) return -1;
         armed=1;
     } else if (ep==0x86 && started) {
         memset(buf,0,len);
@@ -71,7 +77,7 @@ int LIBUSB_CALL libusb_bulk_transfer(libusb_device_handle *h,unsigned char ep,un
             for (int k=0;k<len;k+=128) {
                 for (unsigned c=0;c<16;c++) for (int b=0;b<64;b++) {
                     unsigned t=(offset+k)/2+b;
-                    if (invert15) t^=0x8000;
+                    if (invert15) t=(t+32768u-trigpos)^0x8000u;
                     if ((t>>c)&1) buf[k+c*8+b/8]|=1u<<(b%8);
                 }
             }

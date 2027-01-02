@@ -12,13 +12,17 @@ using System.Globalization;
 using System.Collections.Generic;
 
 [assembly:System.Reflection.AssemblyTitle("U3 Direct")]
-[assembly:System.Reflection.AssemblyVersion("0.2.0.0")]
+[assembly:System.Reflection.AssemblyVersion("0.2.1.0")]
 
 namespace Direct {
 internal sealed class MainWindow : Form {
     readonly Color ink=Color.FromArgb(23,42,67),green=Color.FromArgb(0,111,93),red=Color.FromArgb(173,46,32);
     readonly ComboBox rate=new ComboBox(),count=new ComboBox();
     readonly ComboBox triggerMode=new ComboBox(),triggerChannel=new ComboBox();
+    readonly NumericUpDown position=new NumericUpDown();
+    readonly TrackBar positionBar=new TrackBar();
+    readonly Button midpoint=new Button();
+    readonly Label durations=new Label();
     readonly NumericUpDown repeats=new NumericUpDown();
     readonly CheckBox showWave=new CheckBox();
     readonly NumericUpDown threshold=new NumericUpDown();
@@ -74,10 +78,35 @@ internal sealed class MainWindow : Form {
     void Preview(object sender,EventArgs e) {
         if (rate.SelectedIndex<0||count.SelectedIndex<0) return;
         int n=Acquisition.Depths[count.SelectedIndex], mhz=Acquisition.Rates[rate.SelectedIndex];
+        double total=n/(mhz*1000000.0);
+        int p=(int)position.Value;
+        durations.Text=triggerMode.SelectedIndex>0
+            ?String.Format("目安    前 {0}%  {1}     後 {2}%  {3}",p,Units.Time(total*p/100),100-p,Units.Time(total*(100-p)/100))
+            :"即時取得では位置を指定できません。";
         estimate.Text=String.Format("1 回 {0:0.######} ms    1 回の最大容量 約 {1:N0} MB  {2}",
             n/(mhz*1000.0), Math.Ceiling(n*(csv.Checked?52.0:4.0)/1000000.0),
             repeats.Value==0?"  停止まで反復。空き容量に注意してください。":
                 String.Format("   合計 最大約 {0:N0} MB（取得間に空白あり）",Math.Ceiling(n*(csv.Checked?52.0:4.0)*(double)repeats.Value/1000000.0)));
+    }
+    void EnableTrigger(bool busy) {
+        bool enabled=!busy && triggerMode.SelectedIndex>0;
+        triggerChannel.Enabled=position.Enabled=positionBar.Enabled=midpoint.Enabled=enabled;
+        durations.ForeColor=enabled?green:Color.DimGray;
+    }
+    void AddPosition() {
+        position.Minimum=positionBar.Minimum=Acquisition.MinPosition;
+        position.Maximum=positionBar.Maximum=Acquisition.MaxPosition;
+        position.Value=positionBar.Value=Acquisition.DefaultPosition;
+        position.Width=Px(59);position.TextAlign=HorizontalAlignment.Right;
+        positionBar.Width=Px(195);positionBar.AutoSize=false;positionBar.Height=Px(30);
+        positionBar.TickStyle=TickStyle.None;positionBar.LargeChange=10;
+        position.AccessibleName=positionBar.AccessibleName="トリガー位置（記録先頭からの割合、%）";
+        position.ValueChanged+=delegate {positionBar.Value=(int)position.Value;Preview(null,null);};
+        positionBar.ValueChanged+=delegate {position.Value=positionBar.Value;};
+        Btn(midpoint,"50% に戻す",delegate {position.Value=Acquisition.DefaultPosition;});
+        durations.AutoSize=true;durations.Font=new Font(Font,FontStyle.Bold);
+        Add(Row(LabelOf("トリガー位置"),position,LabelOf("%"),positionBar,midpoint,durations));
+        EnableTrigger(false);
     }
     public MainWindow(bool testing=false) {
         AutoScaleMode=AutoScaleMode.None;
@@ -145,12 +174,12 @@ internal sealed class MainWindow : Form {
         triggerMode.Items.AddRange(new object[]{"即時","立ち上がり ↑","立ち下がり ↓"});
         for(int c=0;c<16;c++) triggerChannel.Items.Add("D"+c);
         triggerMode.SelectedIndex=triggerChannel.SelectedIndex=0;
-        triggerChannel.Enabled=false;
-        triggerMode.SelectedIndexChanged+=delegate {triggerChannel.Enabled=triggerMode.SelectedIndex!=0;};
+        triggerMode.SelectedIndexChanged+=delegate {EnableTrigger(cancel!=null);Preview(null,null);};
         repeats.Minimum=0; repeats.Maximum=999; repeats.Value=1;repeats.Width=Px(68);
         repeats.ValueChanged+=Preview;
         Add(Row(LabelOf("トリガー"),triggerMode,triggerChannel,LabelOf("反復回数"),repeats,LabelOf("1＝単発   0＝中止まで反復")));
-        locked.AddRange(new Control[]{triggerMode,triggerChannel,repeats});
+        locked.AddRange(new Control[]{triggerMode,repeats});
+        AddPosition();
         estimate.AutoSize=true;estimate.ForeColor=green;Preview(null,null);Add(estimate);
         Add(LabelOf("チャンネルごとの結果     最初 > 最後     変化回数",true));
         summary.Multiline=true; summary.ReadOnly=true; summary.WordWrap=false;
@@ -174,7 +203,8 @@ internal sealed class MainWindow : Form {
             if (resource.Text.Length==0) resource.Text=Device.Locate();
         }
         if (!testing) try {
-            string saved=Path.Combine(Device.AppDir,"capture020.txt");
+            string saved=Path.Combine(Device.AppDir,"capture021.txt");
+            if (!File.Exists(saved)) saved=Path.Combine(Device.AppDir,"capture020.txt");
             if (File.Exists(saved)) {
                 string[] prev=File.ReadAllLines(saved);
                 int r=Array.IndexOf(Acquisition.Rates,Int32.Parse(prev[0]));
@@ -183,6 +213,9 @@ internal sealed class MainWindow : Form {
                 if (r>=0 && d>=0 && mv>=0.10m && mv<=5m) {
                     rate.SelectedIndex=r;count.SelectedIndex=d;threshold.Value=mv;
                     csv.Checked=prev[3]=="1";
+                    int savedPosition;
+                    if (prev.Length>4 && Int32.TryParse(prev[4],out savedPosition) && Acquisition.ValidPosition(savedPosition))
+                        position.Value=savedPosition;
                 }
             }
         } catch(Exception) {}
@@ -229,7 +262,7 @@ internal sealed class MainWindow : Form {
     }
     void SetBusy(bool busy) {
         foreach(Control c in locked) c.Enabled=!busy;
-        triggerChannel.Enabled=!busy && triggerMode.SelectedIndex!=0;
+        EnableTrigger(busy);
         stop.Enabled=busy;logs.Enabled=!busy && File.Exists(lastLog);open.Enabled=!busy && Directory.Exists(lastFolder);
     }
     void Finish() {
@@ -247,7 +280,8 @@ internal sealed class MainWindow : Form {
     internal async Task Perform(bool probe,string exe,bool testing) {
         if (cancel!=null) return;
         var a=new Acquisition {Hz=Acquisition.Rates[rate.SelectedIndex]*1000000,Count=Acquisition.Depths[count.SelectedIndex],
-            Channel=triggerChannel.SelectedIndex,Edge=triggerMode.SelectedIndex,Millivolts=(int)(threshold.Value*1000),Csv=csv.Checked,Resource=resource.Text,Folder=folder.Text.Trim().Trim('"')};
+            Channel=triggerChannel.SelectedIndex,Edge=triggerMode.SelectedIndex,Position=(int)position.Value,
+            Millivolts=(int)(threshold.Value*1000),Csv=csv.Checked,Resource=resource.Text,Folder=folder.Text.Trim().Trim('"')};
         cancel=new CancellationTokenSource();
         SetBusy(true);
         int max=probe?1:(int)repeats.Value,completed=0;
@@ -260,7 +294,7 @@ internal sealed class MainWindow : Form {
             lastLog=Path.Combine(logdir,"U3_"+DateTime.Now.ToString("yyyyMMdd_HHmmss_fff",CultureInfo.InvariantCulture)+"_"+Guid.NewGuid().ToString("N").Substring(0,5)+".log");
             if (!testing) try {File.WriteAllLines(Device.Settings,new[]{a.Resource,a.Folder});} catch (Exception) {}
             if (!testing && !probe) try {
-                File.WriteAllLines(Path.Combine(Device.AppDir,"capture020.txt"),new[]{(a.Hz/1000000).ToString(),a.Count.ToString(),a.Millivolts.ToString(),a.Csv?"1":"0"});
+                File.WriteAllLines(Path.Combine(Device.AppDir,"capture021.txt"),new[]{(a.Hz/1000000).ToString(),a.Count.ToString(),a.Millivolts.ToString(),a.Csv?"1":"0",a.Position.ToString()});
             } catch(Exception) {}
             string status=await Task.Run(delegate {
                 using(var f=new StreamWriter(lastLog,false,new UTF8Encoding(true))) {
@@ -272,7 +306,7 @@ internal sealed class MainWindow : Form {
                         lock(sync) {
                             try {f.WriteLine(line);} catch(IOException) {logFailed=true;}
                             BeginInvoke(new Action<string>(Append),line);
-                            if (s.StartsWith("WAIT_EDGE")) BeginInvoke(new Action(delegate { State("トリガー待ち    D"+a.Channel+(a.Edge==1?" ↑":" ↓")+"    中止できます",ink); }));
+                            if (s.StartsWith("WAIT_EDGE")) BeginInvoke(new Action(delegate { State("トリガー待ち    D"+a.Channel+(a.Edge==1?" ↑":" ↓")+"    位置 "+a.Position+"%    中止できます",ink); }));
                             if (s=="STAGE DATA") BeginInvoke(new Action(delegate {State("USB データ受信中…",ink);}));
                             if (s=="STAGE SAVE") BeginInvoke(new Action(delegate {State("データを保存中…",ink);}));
                         }
@@ -296,7 +330,8 @@ internal sealed class MainWindow : Form {
                             if (max!=0 && completed>=max) break;
                             if (cancel.Token.WaitHandle.WaitOne(300)) cancel.Token.ThrowIfCancellationRequested();
                         } while (true);
-                        return "保存完了    "+completed+" 回    "+a.Count.ToString("N0")+" 点 / ch    "+Path.GetFileName(lastFolder);
+                        return "保存完了    "+completed+" 回    "+a.Count.ToString("N0")+" 点 / ch    "+Path.GetFileName(lastFolder)+
+                            (a.Edge==0?"":String.Format("    T 検出位置 {0:0.###}%",100.0*a.TriggerIndex/a.Count));
                     } catch(Exception e) {
                         write(e is OperationCanceledException?"CANCELLED":"ERROR "+e.GetType().Name+"  "+e.Message);
                         throw;
@@ -320,10 +355,17 @@ internal sealed class MainWindow : Form {
         }
         Finish();
     }
-    internal void Options(int rateMHz,int repetitions,int edge,int ch) {
+    internal void Options(int rateMHz,int repetitions,int edge,int ch,int percent=Acquisition.DefaultPosition,int depth=65536) {
         rate.SelectedIndex=Array.IndexOf(Acquisition.Rates,rateMHz);
         triggerMode.SelectedIndex=edge;triggerChannel.SelectedIndex=ch;repeats.Value=repetitions;
+        count.SelectedIndex=Array.IndexOf(Acquisition.Depths,depth);
+        position.Value=percent;
     }
+    internal int TestPosition {get {return (int)position.Value;} set {positionBar.Value=value;}}
+    internal bool TestPositionEnabled {get {return position.Enabled && positionBar.Enabled && midpoint.Enabled;}}
+    internal string TestTimes {get {return durations.Text;}}
+    internal void TestCenter() {midpoint.PerformClick();}
+    internal bool TestCsv {set {csv.Checked=value;}}
     internal void CancelRun() {if (cancel!=null) cancel.Cancel();}
     async void Run(bool probe) { await Perform(probe,Device.Helper,false); }
     internal void TestFolder(string path) {folder.Text=path;}

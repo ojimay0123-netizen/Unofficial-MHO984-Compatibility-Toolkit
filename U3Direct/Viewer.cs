@@ -17,12 +17,16 @@ internal sealed class TraceCanvas : Control {
     int reference,other,dragX,dragStart;
     bool moving;
     public int Start,Span,A,B;
+    public int ManualTrigger {get;private set;}
+    public int Zero {get {return ManualTrigger>=0?ManualTrigger:Math.Max(0,data.Trigger);}}
+    public void UseA() {ManualTrigger=A;RefreshView();}
+    public void RestoreZero() {ManualTrigger=-1;RefreshView();}
     public event Action ChangedView;
     int Px(int n) { return (int)Math.Round(scale*n); }
     int Axis {get {return Math.Min(Width/3,Px(231));}}
     int PlotWidth {get {return Math.Max(1,Width-Axis-Px(12));}}
     public TraceCanvas(WaveData wave,float dpi) {
-        data=wave;scale=dpi;Dock=DockStyle.Fill;
+        data=wave;scale=dpi;Dock=DockStyle.Fill;ManualTrigger=-1;
         BackColor=Color.FromArgb(14,30,44);DoubleBuffered=true;ResizeRedraw=true;
         SetStyle(ControlStyles.Selectable,true); TabStop=true;
         Cursor=Cursors.Cross;
@@ -40,7 +44,7 @@ internal sealed class TraceCanvas : Control {
     }
     public void ResetView() {
         int span=data.DefaultSpan;
-        int anchor=data.Trigger>=0?data.Trigger:data.Count/2;
+        int anchor=ManualTrigger>=0 || data.Trigger>=0?Zero:data.Count/2;
         Window(anchor-span/2,span); ResetCursors();
     }
     public void ResetCursors() {A=Start+Span/3;B=Start+2*Span/3;RefreshView();}
@@ -105,10 +109,10 @@ internal sealed class TraceCanvas : Control {
         if(index<Start || index>=Start+Span) return;
         int x=X(index);
         using(var p=new Pen(color,Math.Max(1f,scale))) {
-            if(text=="T") p.DashStyle=DashStyle.Dash;
+            if(text=="T" || text=="仮T") p.DashStyle=DashStyle.Dash;
             g.DrawLine(p,x,top,x,bottom);
         }
-        int box=Px(21);
+        int box=Px(text=="仮T"?34:21);
         int at=Math.Min(Width-box-1,Math.Max(Axis,x-box/2));
         using(var brush=new SolidBrush(color)) g.FillRectangle(brush,at,band,box,Px(19));
         Caption(g,text,at,band,box,Px(19),BackColor,true);
@@ -139,7 +143,7 @@ internal sealed class TraceCanvas : Control {
                 g.DrawLine(line,x,top,x,bottom);
                 int tw=Math.Min(Px(137),width/ticks);
                 int tx=Math.Min(Width-tw-Px(3),Math.Max(left-Px(30),x-tw/2));
-                Caption(g,Units.Time(data.Seconds(i-Math.Max(0,data.Trigger))),tx,0,tw,Px(25),muted,true);
+                Caption(g,Units.Time(data.Seconds(i-Zero)),tx,0,tw,Px(25),muted,true);
             }
             g.DrawLine(line,left,bottom,left+width,bottom);
         }
@@ -181,12 +185,20 @@ internal sealed class TraceCanvas : Control {
         Marker(g,data.Trigger,"T",Color.FromArgb(251,145,136),top,bottom,Px(26));
         Marker(g,A,"A",Color.FromArgb(255,216,102),top,bottom,Px(26));
         Marker(g,B,"B",Color.FromArgb(165,194,255),top,bottom,Px(26));
+        Marker(g,ManualTrigger,"仮T",Color.FromArgb(161,237,139),top,bottom,bottom-Px(19));
         int bar=bottom+Px(11);
         Caption(g,"記録全体   /   クリックで移動",Px(10),bottom,left-Px(14),Height-bottom,muted);
         using(var grey=new SolidBrush(grid)) g.FillRectangle(grey,left,bar,width,Px(10));
         int boxWidth=Math.Min(width,Math.Max(Px(5),(int)((long)Span*width/data.Count)));
         int offset=(int)((long)Start*(width-boxWidth)/Math.Max(1,data.Count-Span));
         using(var teal=new SolidBrush(colors[0])) g.FillRectangle(teal,left+offset,bar,boxWidth,Px(10));
+        OverviewMark(g,data.Trigger,Color.FromArgb(251,145,136),bar);
+        OverviewMark(g,ManualTrigger,Color.FromArgb(161,237,139),bar);
+    }
+    void OverviewMark(Graphics g,int index,Color color,int bar) {
+        if (index<0) return;
+        int x=Axis+(int)Math.Round(index*(double)PlotWidth/(data.Count-1));
+        using (var pen=new Pen(color,Math.Max(2,Px(2)))) g.DrawLine(pen,x,bar-Px(4),x,bar+Px(14));
     }
 }
 internal sealed class Viewer : Form {
@@ -195,6 +207,8 @@ internal sealed class Viewer : Form {
     readonly ComboBox reference=new ComboBox(),other=new ComboBox();
     readonly CheckBox active=new CheckBox();
     readonly Label stats=new Label(),phase=new Label(),cursor=new Label();
+    readonly Button resetView,restore;
+    readonly Label origin=new Label();
     readonly float scale;
     readonly Color ink=Color.FromArgb(22,44,64),teal=Color.FromArgb(0,111,97);
     CancellationTokenSource pending;
@@ -219,8 +233,9 @@ internal sealed class Viewer : Form {
         panel.ColumnStyles.Add(new ColumnStyle(SizeType.Percent,100));
         for(int i=0;i<7;i++) panel.RowStyles.Add(new RowStyle(i==2?SizeType.Percent:SizeType.AutoSize,i==2?100:0));
         Controls.Add(panel);
-        string trigger=data.Trigger<0?"即時取得  /  先頭 = 0 s":("T  D"+data.TriggerChannel+
-            (data.Mode=="rising"?" ↑":" ↓")+"  /  トリガー = 0 s");
+        string trigger=data.Trigger<0?"即時取得":("T  D"+data.TriggerChannel+
+            (data.Mode=="rising"?" ↑":" ↓")+(data.RequestedPosition<0?"":"   設定 "+data.RequestedPosition+"%")+
+            String.Format("   検出 {0:0.###}%",100.0*data.Trigger/data.Count));
         var title=new Label {Text=String.Format("  {0}    •    {1} MS/s    •    {2:N0} 点    •    {3}    •    {4:0.00} V    •    {5}",
             data.Name,data.Hz/1000000,data.Count,Units.Time(data.Seconds(data.Count)),data.Millivolts/1000.0,trigger),
             Font=new Font(Font,FontStyle.Bold),AutoSize=true,Dock=DockStyle.Fill,Padding=new Padding(Px(6)),BackColor=ink,ForeColor=Color.White};
@@ -229,9 +244,13 @@ internal sealed class Viewer : Form {
         panel.Controls.Add(Plot,0,2);
         var tools=new FlowLayoutPanel {Dock=DockStyle.Fill,AutoSize=true,WrapContents=true};
         active.Text="変化あり＋選択ch";active.AutoSize=true;
+        resetView=ActionButton("初期表示",Plot.ResetView);
+        restore=ActionButton("仮T 解除",Plot.RestoreZero);
+        origin.AutoSize=true;origin.ForeColor=teal;origin.Font=new Font(Font,FontStyle.Bold);
         tools.Controls.AddRange(new Control[]{ActionButton("＋ 拡大",()=>Plot.Zoom(.5,.5)),ActionButton("－ 縮小",()=>Plot.Zoom(2,.5)),
-            ActionButton("全体",()=>Plot.Window(0,data.Count)),ActionButton(data.Trigger>=0?"T 中心":"初期表示",Plot.ResetView),
-            ActionButton("A–B 拡大",Plot.ZoomAB),ActionButton("A/B 戻す",Plot.ResetCursors),active});
+            ActionButton("全体",()=>Plot.Window(0,data.Count)),resetView,
+            ActionButton("A–B 拡大",Plot.ZoomAB),ActionButton("A/B 戻す",Plot.ResetCursors),active,
+            ActionButton("A を仮T に",Plot.UseA),restore,origin});
         foreach(Control c in tools.Controls) c.Anchor=AnchorStyles.Left;
         panel.Controls.Add(tools,0,1);
         foreach(var l in new[]{cursor,stats,phase}) {
@@ -263,7 +282,12 @@ internal sealed class Viewer : Form {
     internal void Pair(int a,int b) {reference.SelectedIndex=a;other.SelectedIndex=b;}
     internal string PhaseText {get {return phase.Text;}}
     void UpdateCursors() {
-        int zero=Math.Max(0,data.Trigger);
+        int zero=Plot.Zero;
+        bool manual=Plot.ManualTrigger>=0;
+        resetView.Text=manual?"仮T 中心":data.Trigger>=0?"T 中心":"初期表示";
+        restore.Enabled=manual;
+        origin.Text=manual?String.Format("0 s ＝ 仮T  （{0:0.###}%）",100.0*zero/data.Count):
+            (data.Trigger>=0?"0 s ＝ T":"0 s ＝ 先頭");
         double delta=data.Seconds(Plot.B-Plot.A);
         cursor.Text=String.Format("A   {0}   [0x{1:X4}]      B   {2}   [0x{3:X4}]      B − A   {4}      1/|Δt|   {5}      表示 {6:N0} 点",
             Units.Time(data.Seconds(Plot.A-zero)),data.Values[Plot.A],Units.Time(data.Seconds(Plot.B-zero)),data.Values[Plot.B],

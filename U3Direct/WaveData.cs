@@ -36,12 +36,14 @@ internal sealed class WaveData {
     public readonly ushort[] Values;
     readonly ushort[] changes;
     public readonly int Hz, Millivolts, Trigger, TriggerChannel;
+    public readonly int RequestedPosition;
     public readonly string Name, Mode;
     public readonly SignalStats[] Signals=new SignalStats[16];
     public int Count {get {return Values.Length;}}
     public double Seconds(double samples) {return samples/Hz;}
-    public WaveData(ushort[] values,int hz,int mv,string name,int trigger,int channel,string mode,CancellationToken stop) {
+    public WaveData(ushort[] values,int hz,int mv,string name,int trigger,int channel,string mode,CancellationToken stop,int requested=-1) {
         Values=values;Hz=hz;Millivolts=mv;Name=name;Trigger=trigger;TriggerChannel=channel;Mode=mode;
+        RequestedPosition=requested;
         if (Count<2 || hz<=0) throw new InvalidDataException("波形の長さまたはレートが不正です。");
         var lowest=new byte[65536];
         for(int i=2;i<lowest.Length;i+=2) lowest[i]=(byte)(lowest[i>>1]+1);
@@ -130,11 +132,15 @@ internal sealed class WaveData {
             Array.IndexOf(Acquisition.Rates,hz/1000000)<0 || mv<100 || mv>5000)
             throw new InvalidDataException("未対応の点数・しきい値・レートです。");
         string mode=Convert.ToString(m["trigger"]);
-        int trigger=-1,ch=-1;
+        int trigger=-1,ch=-1,requested=-1;
         if (mode!="immediate") {
             trigger=Field(m,"trigger_sample");ch=Field(m,"trigger_channel");
             if ((mode!="rising" && mode!="falling") || trigger<0 || trigger>=n || ch<0 || ch>15)
                 throw new InvalidDataException("トリガー情報が不正です。");
+            if (m.ContainsKey("trigger_position_percent")) {
+                requested=Field(m,"trigger_position_percent");
+                if (!Acquisition.ValidPosition(requested)) throw new InvalidDataException("トリガー位置の指定値が不正です。");
+            }
         }
         var samples=new ushort[n];
         using(var f=File.OpenRead(bin)) {
@@ -147,7 +153,7 @@ internal sealed class WaveData {
                 Buffer.BlockCopy(bytes,0,samples,read,got);read+=got;
             }
         }
-        var data=new WaveData(samples,hz,mv,Path.GetFileName(dir)+suffix,trigger,ch,mode,stop);
+        var data=new WaveData(samples,hz,mv,Path.GetFileName(dir)+suffix,trigger,ch,mode,stop,requested);
         var edges=js.ConvertToType<int[]>(m["edges_D0_to_D15"]);
         bool good=edges!=null && edges.Length==16 && Field(m,"first")==samples[0] && Field(m,"last")==samples[n-1];
         for(int i=0;good && i<16;i++) good=edges[i]==data.Signals[i].Edges;

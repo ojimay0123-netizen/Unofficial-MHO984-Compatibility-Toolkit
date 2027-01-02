@@ -165,27 +165,50 @@ internal static class Device {
             if (!complete) throw new InvalidDataException("USB プロセスの完了応答がありません。");
         }
     }
+    static void RetryIO(Action action,CancellationToken stop) {
+        for(int attempt=0;;attempt++) {
+            stop.ThrowIfCancellationRequested();
+            try {action();return;}
+            catch(IOException) {if(attempt>=4) throw;}
+            catch(UnauthorizedAccessException) {if(attempt>=4) throw;}
+            stop.WaitHandle.WaitOne(75<<attempt);
+        }
+    }
+    static void Cleanup(string path,Action<string> log) {
+        try {
+            RetryIO(delegate {if (Directory.Exists(path)) Directory.Delete(path,true);},CancellationToken.None);
+        } catch(Exception) {log("一時フォルダーを削除できませんでした。 "+path);}
+    }
     internal static string Execute(Acquisition a,bool probe,string exe,Action<string> log,CancellationToken stop,out Summary result) {
         string id=DateTime.Now.ToString("yyyyMMdd_HHmmss",CultureInfo.InvariantCulture)+"_"+Guid.NewGuid().ToString("N").Substring(0,8);
         string root=probe?Path.GetTempPath():Path.GetFullPath(a.Folder);
         string dir=Path.Combine(root,".U3_"+id+".partial");
         string done=Path.Combine(root,"U3_"+id);
         result=null;
-        if (Directory.Exists(dir)) throw new IOException("作業フォルダーが既に存在します。");
-        Directory.CreateDirectory(dir);
+        // The worker needs res/ only during USB I/O. Keep its files outside
+        // the destination, which may be watched by a sync application.
+        string work=Path.Combine(Path.GetTempPath(),"U3Direct_"+Guid.NewGuid().ToString("N"));
+        bool staged=false,received=false;
+        if (!probe) {
+            if (Directory.Exists(dir) || Directory.Exists(done)) throw new IOException("作業フォルダーが既に存在します。");
+            Directory.CreateDirectory(root);
+        }
+        Directory.CreateDirectory(work);
         try {
-            string res=Path.Combine(dir,"res");
+            string res=Path.Combine(work,"res");
             if (!probe && !String.IsNullOrWhiteSpace(a.Resource)) {
                 string file=Resolve(a.Resource);
                 if (file.Length==0) throw new FileNotFoundException(Reason(17));
                 long size=new FileInfo(file).Length;
                 if (size<1024 || size>16777216) throw new InvalidDataException(Reason(17));
                 Directory.CreateDirectory(res);
-                File.Copy(file,Path.Combine(res,BitFile));
+                string copy=Path.Combine(res,BitFile);
+                File.Copy(file,copy);
+                File.SetAttributes(copy,FileAttributes.Normal);
                 log("FPGA リソースあり  "+size+" bytes");
             } else if (!probe) log("FPGA リソースの指定なし。初期化済みの機器のみ取得できます。");
             a.TriggerIndex=-1;
-            Run(exe,probe?"--probe":a.Arguments,dir,delegate(string line) {
+            Run(exe,probe?"--probe":a.Arguments,work,delegate(string line) {
                 const string prefix="TRIGGER index=";
                 int index;
                 if (line.StartsWith(prefix,StringComparison.Ordinal) &&
@@ -194,15 +217,33 @@ internal static class Device {
                 log(line);
             },stop,probe?15000:55000);
             if (probe) return null;
-            if (Directory.Exists(res)) Directory.Delete(res,true);
+            if (a.Edge!=0) {
+                if (a.TriggerIndex<0 || a.TriggerIndex>=a.Count) throw new InvalidDataException(Reason(29));
+                log(String.Format(CultureInfo.InvariantCulture,"TRIGGER requested={0}% actual={1:0.######}% pre_samples={2} post_samples_including_T={3}",
+                    a.Position,100.0*a.TriggerIndex/a.Count,a.TriggerIndex,a.Count-a.TriggerIndex));
+            }
+            string raw=Path.Combine(work,"cross64.raw");
+            if (new FileInfo(raw).Length!=2L*a.Count) throw new InvalidDataException(Reason(26));
+            received=true;
             log("16 ch のサンプルを保存しています。");
+            Directory.CreateDirectory(dir);
+            staged=true;
+            File.Copy(raw,Path.Combine(dir,"cross64.raw"));
             result=Export.Save(dir,a,stop);
-            stop.ThrowIfCancellationRequested();
-            Directory.Move(dir,done);
+            RetryIO(delegate {Directory.Move(dir,done);},stop);
+            staged=false;
             return done;
+        } catch(Exception ex) {
+            if (received && !(ex is OperationCanceledException)) {
+                // Keep the complete USB payload for recovery if publishing failed.
+                log("保存未完了。受信した RAW の退避先  "+Path.Combine(work,"cross64.raw"));
+                Cleanup(Path.Combine(work,"res"),log);
+                work=null;
+            }
+            throw;
         } finally {
-            try { if (Directory.Exists(dir)) Directory.Delete(dir,true); }
-            catch (Exception) {log("作業フォルダーを削除できませんでした。 "+Path.GetFileName(dir));}
+            if (staged) Cleanup(dir,log);
+            if (work!=null) Cleanup(work,log);
         }
     }
 }

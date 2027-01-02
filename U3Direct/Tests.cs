@@ -33,6 +33,7 @@ internal static class Tests {
               text[2].StartsWith("0.000000100,1,0,") && text[65536].StartsWith("0.006553500,1,1,"),"CSV mismatch");
         var m=new JavaScriptSerializer().Deserialize<System.Collections.Generic.Dictionary<string,object>>(File.ReadAllText(Path.Combine(dir,"capture.json")));
         Check((bool)m["complete"] && (int)m["sample_count"]==65536 && (int)m["samplerate_hz"]==10000000,"JSON mismatch");
+        Check(m["trigger_position_percent"]==null && m["trigger_sample"]==null,"Immediate trigger metadata");
         Check(!Directory.Exists(Path.Combine(dir,"res")),"Leftover firmware");
         Console.WriteLine("PASS: all 65,536 states, timing, metadata and channels");
     }
@@ -66,6 +67,14 @@ internal static class Tests {
             Shot(v,"viewer.png");
             v.ActiveOnly=true;v.ClientSize=new Size(980,680);Application.DoEvents();
             Shot(v,"active.png");
+            int hardware=w.Trigger;
+            v.Plot.Window(0,w.Count);v.Plot.A=w.Count/4;v.Plot.UseA();
+            v.Plot.A+=100;v.Plot.ResetView();
+            Check(v.Plot.Zero==w.Count/4 && v.Plot.Start+v.Plot.Span/2==v.Plot.Zero && w.Trigger==hardware,"Manual zero");
+            v.Plot.Window(0,w.Count);v.Plot.ResetCursors();Application.DoEvents();
+            Shot(v,"manual.png");
+            v.Plot.RestoreZero();v.Plot.ResetView();
+            Check(v.Plot.Zero==w.Trigger && v.Plot.ManualTrigger<0,"Restore hardware zero");
             Console.WriteLine("TEST: reverse channels");
             v.Pair(1,0);
             Console.WriteLine("TEST: process selection");
@@ -105,7 +114,7 @@ internal static class Tests {
             File.WriteAllBytes(Path.Combine(dir,"cross64.raw"),raw);
             Export.Save(dir,config,CancellationToken.None);
             string meta=Path.Combine(dir,"capture.json");
-            string old=File.ReadAllText(meta).Replace("0.2.0","0.1.0").Replace("  \"trigger_channel\": null, \"trigger_sample\": null,","");
+            string old=Legacy(File.ReadAllText(meta));
             string numbered=Path.Combine(dir,"capture(7).json");
             File.WriteAllText(numbered,old);
             File.Move(Path.Combine(dir,"samples.bin"),Path.Combine(dir,"samples(7).bin"));
@@ -113,6 +122,10 @@ internal static class Tests {
             Check(wave.Count==1048576 && wave.Signals[1].Duty==50 && wave.Trigger==-1,"Original file loading");
             using(var v=new Viewer(wave)) {
                 v.Show();WaitPhase(v,"-90.00");
+                v.Plot.A=wave.Count-1;v.Plot.UseA();v.Plot.ResetView();
+                Check(v.Plot.Zero==wave.Count-1 && v.Plot.Start+v.Plot.Span==wave.Count,"Manual trigger at last point");
+                v.Plot.RestoreZero();
+                Check(v.Plot.Zero==0 && wave.Trigger<0,"Restore immediate origin");
                 Console.WriteLine("TEST: long wave D0 reference " +v.PhaseText);
                 v.Pair(1,0);WaitPhase(v,"(90.00");
                 Console.WriteLine("TEST: long wave D1 reference " +v.PhaseText);
@@ -125,6 +138,81 @@ internal static class Tests {
             }
         }
         Console.WriteLine("PASS: long record loading, D1 lead, repeated asynchronous phase selection and full view");
+    }
+    static string Legacy(string json) {
+        return json.Replace(Acquisition.Version,"0.1.0").Replace("  \"trigger_position_percent\": null,","")
+            .Replace("  \"trigger_channel\": null, \"trigger_sample\": null,","");
+    }
+    static void TestPositions(MainWindow w,string exe,string dir) {
+        Check(!w.TestPositionEnabled && w.TestPosition==50,"Immediate controls");
+        w.Options(100,1,1,0,80,8388608);
+        Check(w.TestPositionEnabled && w.TestTimes.Contains("67.108864 ms") &&
+            w.TestTimes.Contains("16.777216 ms"),"Pre/post times "+w.TestTimes);
+        w.TestPosition=95;
+        Check(w.TestPosition==95 && w.TestTimes.Contains("95%"),"Slider synchronization");
+        w.TestCenter();Check(w.TestPosition==50,"Reset to 50%");
+        w.Options(500,1,1,0,95,16777216);
+        Check(w.TestTimes.Contains("31.87671 ms"),"High rate timing "+w.TestTimes);
+        w.TestFolder(@"C:\Captures\U3Direct");
+        w.ClientSize=new Size(980,824);Application.DoEvents();Shot(w,"position.png");
+        w.TestFolder(dir);
+        for (int p=1;p<=99;p++) {
+            w.TestPosition=p;
+            Check(w.TestPosition==p && w.TestTimes.Contains("前 "+p+"%"),"1 percent step");
+        }
+        foreach(int invalid in new[]{0,100,-1,101}) {
+            bool rejected=false;
+            try {string cmd=new Acquisition {Edge=1,Position=invalid}.Arguments;}
+            catch(InvalidDataException) {rejected=true;}
+            Check(rejected,"Invalid UI argument");
+        }
+        var basic=new Acquisition {Count=65536,Hz=500000000,Millivolts=1650,Position=95};
+        Check(basic.Arguments=="--capture 500000000 65536 1650","No trigger arguments in immediate mode");
+        string args=basic.Arguments+" 0 1";
+        Environment.SetEnvironmentVariable("U3_TEST","rise500");
+        string cli=Path.Combine(dir,"cli");Directory.CreateDirectory(cli);
+        foreach(string bad in new[]{"0","100","-1","3.5","junk","4294967295"}) {
+            bool code=false;
+            try {Device.Run(exe,args+" "+bad,cli,s=>{if(s=="RESULT 2")code=true;},CancellationToken.None,5000);}
+            catch(IOException) {}
+            Check(code && !File.Exists(Path.Combine(cli,"cross64.raw")),"Invalid CLI position "+bad);
+        }
+        bool def=false;
+        Device.Run(exe,args,cli,s=>{if(s=="TRIGGER index=32769")def=true;},CancellationToken.None,5000);
+        Check(def,"Legacy command defaults to 50%");
+        foreach(int p in new[]{1,10,25,37,50,75,80,90,95,99}) {
+            bool falling=p==10 || p==37 || p==80 || p==99;
+            int depth=p==95?16777216:p==37?1048576:65536;
+            Environment.SetEnvironmentVariable("U3_TEST",falling?"fall250":"rise500");
+            Environment.SetEnvironmentVariable("U3_TEST_POSITION",p.ToString(CultureInfo.InvariantCulture));
+            w.Options(falling?250:500,p==75?2:1,falling?2:1,falling?15:0,p,depth);
+            w.TestCsv=false;
+            var t=w.Perform(false,exe,true);
+            Check(!w.TestPositionEnabled,"Busy position control");Pump(t);
+            Check(w.TestPositionEnabled && w.TestOutput.Length!=0,"USB position "+p+" failed: "+File.ReadAllText(w.TestLog));
+            string path=Path.Combine(w.TestOutput,"capture.json");
+            WaveData data=WaveData.Open(path,CancellationToken.None);
+            int expected=(int)((long)depth*p/100/64*64)+(falling?0:1);
+            Check(data.Count==depth && data.Trigger==expected && data.RequestedPosition==p,"Requested and physical positions");
+            int mask=falling?32768:1;
+            Check(((data.Values[expected]&mask)==0)==falling &&
+                  ((data.Values[expected-1]&mask)!=0)==falling,"Edge at actual position");
+            if (p==37) {
+                using (var v=new Viewer(data)) {
+                    v.Show();v.Plot.Window(0,data.Count);v.ActiveOnly=true;
+                    v.Plot.ResetCursors();Application.DoEvents();Shot(v,"positionsaved.png");v.Close();
+                }
+                string old=File.ReadAllText(path).Replace(Acquisition.Version,"0.2.0").Replace("  \"trigger_position_percent\": 37,","");
+                File.WriteAllText(path,old);
+                WaveData legacy=WaveData.Open(path,CancellationToken.None);
+                Check(legacy.RequestedPosition<0 && legacy.Trigger==expected,"0.2.0 hardware trigger");
+            }
+            Console.WriteLine("PASS: FPGA position "+p+"% samples="+depth+" header="+expected);
+        }
+        Environment.SetEnvironmentVariable("U3_TEST_POSITION",null);
+        w.TestCsv=true;
+        w.Options(10,1,0,0);
+        Check(!w.TestPositionEnabled,"No position on immediate");
     }
     static void TestOptions(MainWindow w,string exe,string dir) {
         int initial=Directory.GetDirectories(dir,"U3_*").Length;
@@ -150,7 +238,7 @@ internal static class Tests {
         Environment.SetEnvironmentVariable("U3_TEST","super");
         w.Options(125,1,0,0);Pump(w.Perform(false,exe,true));
         string metadata=Path.Combine(w.TestOutput,"capture.json"),bin=Path.Combine(w.TestOutput,"samples.bin");
-        string old=File.ReadAllText(metadata).Replace("0.2.0","0.1.0").Replace("  \"trigger_channel\": null, \"trigger_sample\": null,","");
+        string old=Legacy(File.ReadAllText(metadata));
         File.WriteAllText(metadata,old);
         Check(WaveData.Open(metadata,CancellationToken.None).Hz==125000000,"Immediate 125");
         using (var f=File.OpenWrite(bin)) f.SetLength(4);
@@ -158,6 +246,27 @@ internal static class Tests {
         try {WaveData.Open(metadata,CancellationToken.None);} catch(InvalidDataException) {failed=true;}
         Check(failed,"Truncation");
         Console.WriteLine("PASS: 125, 250 and 500 MS/s, rising D0, falling D15, trigger header, repeat and cancellation, size mismatch");
+    }
+    static void TestRecovery(string dir,string exe) {
+        string dest=Path.Combine(dir,"test-blocked");
+        var a=new Acquisition {Folder=dest,Hz=500000000,Count=65536,Millivolts=1650,Edge=1,Channel=0};
+        string backup=null;
+        bool failed=false;
+        Environment.SetEnvironmentVariable("U3_TEST","rise500");
+        try {
+            Summary summary;
+            Device.Execute(a,false,exe,delegate(string line) {
+                if (line.StartsWith("TRIGGER requested=")) {
+                    Directory.Delete(dest);File.WriteAllText(dest,"blocked");
+                }
+                const string prefix="保存未完了。受信した RAW の退避先  ";
+                if (line.StartsWith(prefix)) backup=line.Substring(prefix.Length);
+            },CancellationToken.None,out summary);
+        } catch(IOException) {failed=true;}
+        Check(failed && backup!=null && File.Exists(backup) && new FileInfo(backup).Length==2*a.Count,"Recovered RAW");
+        File.Delete(backup);Directory.Delete(Path.GetDirectoryName(backup));
+        Environment.SetEnvironmentVariable("U3_TEST","super");
+        Console.WriteLine("PASS: retained complete USB data on destination failure");
     }
     [STAThread] static int Main(string[] args) {
         var dir=Path.Combine(Path.GetTempPath(),"U3 比較 "+Guid.NewGuid().ToString("N"));
@@ -174,6 +283,10 @@ internal static class Tests {
                 Shot(w,"start.png");
                 TestWave();
                 TestLongWave(dir);
+                string cases=Path.Combine(dir,"position-tests");Directory.CreateDirectory(cases);
+                TestPositions(w,exe,cases);
+                w.TestFolder(dir);
+                TestRecovery(dir,exe);
                 Pump(w.Perform(true,Device.Helper,true));
                 Console.WriteLine(File.ReadAllText(w.TestLog));
                 Check(File.ReadAllText(w.TestLog).Contains("RESULT 11"),"Unplugged USB not recognized");
