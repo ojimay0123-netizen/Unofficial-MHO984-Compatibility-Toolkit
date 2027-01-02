@@ -275,7 +275,7 @@ internal sealed class Viewer : Form {
         active.CheckedChanged+=delegate {Plot.SelectLanes(reference.SelectedIndex,other.SelectedIndex,active.Checked);};
         Plot.ChangedView+=UpdateCursors;
         Shown+=delegate {UpdatePair(null,null);Plot.Focus();};
-        FormClosed+=delegate {if (pending!=null) pending.Cancel();};
+        FormClosing+=delegate {if (pending!=null) pending.Cancel();};
         UpdateCursors();
     }
     internal bool ActiveOnly {set {active.Checked=value;}}
@@ -303,7 +303,7 @@ internal sealed class Viewer : Form {
     }
     async void UpdatePair(object sender,EventArgs e) {
         int a=reference.SelectedIndex,b=other.SelectedIndex;
-        if (a<0 || b<0) return;
+        if (a<0 || b<0 || IsDisposed || Disposing) return;
         Plot.SelectLanes(a,b,active.Checked);
         stats.Text=Readout(a)+Environment.NewLine+Readout(b);
         if (pending!=null) pending.Cancel();
@@ -316,12 +316,12 @@ internal sealed class Viewer : Form {
                 if (data.Count<=65536) p=data.Measure(a,b,source.Token);
                 else p=await Task.Run(()=>data.Measure(a,b,source.Token));
             }
-            if (!IsDisposed && !source.IsCancellationRequested)
+            if (pending==source && !IsDisposed && !Disposing && !source.IsCancellationRequested)
                 phase.Text=p==null?"位相差  —   周期のそろった異なる 2 ch を選択してください。":
                     String.Format("D{0} → D{1}（＋は遅れ）    立上り {2}    立下り {3}    High 中心 {4}    {5:N0} 組",
                         a,b,Delay(p,p.Rise),Delay(p,p.Fall),Delay(p,p.Center),p.Pairs);
         } catch(OperationCanceledException) {}
-          catch(Exception ex) { if (!IsDisposed && !source.IsCancellationRequested) phase.Text=ex.Message; }
+          catch(Exception ex) { if (pending==source && !IsDisposed && !Disposing && !source.IsCancellationRequested) phase.Text=ex.Message; }
         finally {if (pending==source) pending=null;source.Dispose();}
     }
 }

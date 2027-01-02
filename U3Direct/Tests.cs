@@ -269,12 +269,28 @@ internal static class Tests {
         Console.WriteLine("PASS: retained complete USB data on destination failure");
     }
     [STAThread] static int Main(string[] args) {
+        // Run under the same persistent UI message loop as U3Direct.exe.
+        // DoEvents outside a loop can remove the WinForms synchronization
+        // context between awaits, leaving continuations on worker threads.
+        Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
+        Control.CheckForIllegalCrossThreadCalls=true;
+        int result=1;
+        EventHandler run=null;
+        run=delegate {
+            Application.Idle-=run;
+            try {result=RunAll(args);}
+            finally {Application.ExitThread();}
+        };
+        Application.Idle+=run;
+        Application.Run();
+        return result;
+    }
+    static int RunAll(string[] args) {
         var dir=Path.Combine(Path.GetTempPath(),"U3 比較 "+Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try {
-            Application.SetUnhandledExceptionMode(UnhandledExceptionMode.ThrowException);
-            Application.EnableVisualStyles();
-            Application.SetCompatibleTextRenderingDefault(false);
             var exe=Path.GetFullPath(args[0]);
             Thread.CurrentThread.CurrentCulture=CultureInfo.GetCultureInfo("ja-JP");
             using(var w=new MainWindow(true)) {
@@ -282,7 +298,7 @@ internal static class Tests {
                 w.Show();Application.DoEvents();
                 Shot(w,"start.png");
                 TestWave();
-                TestLongWave(dir);
+                for(int pass=0;pass<3;pass++) TestLongWave(Path.Combine(dir,"legacy-"+pass));
                 string cases=Path.Combine(dir,"position-tests");Directory.CreateDirectory(cases);
                 TestPositions(w,exe,cases);
                 w.TestFolder(dir);
