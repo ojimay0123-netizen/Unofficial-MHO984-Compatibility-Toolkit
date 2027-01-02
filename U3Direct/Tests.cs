@@ -95,6 +95,15 @@ internal static class Tests {
         }
         Check(v.PhaseText.Contains(target),"Expected "+target+" but read "+v.PhaseText);
     }
+    // Exercise the same click handlers that update the cursor text and the window.
+    static void ClickSample(TraceCanvas plot,int sample,MouseButtons button) {
+        var flags=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
+        int x=Enumerable.Range(0,plot.Width).First(pixel=>plot.IndexAt(pixel)==sample);
+        var e=new MouseEventArgs(button,1,x,plot.Height/2,0);
+        foreach(var name in new[]{"OnMouseDown","OnMouseUp"})
+            typeof(TraceCanvas).GetMethod(name,flags).Invoke(plot,new object[]{e});
+        Application.DoEvents();
+    }
     static void TestSections() {
         var token=CancellationToken.None;
         var demo=WaveData.Demo();
@@ -171,8 +180,17 @@ internal static class Tests {
             v.Plot.ResetView();Application.DoEvents();Shot(v,"scope-shared.png");
             v.Scope=MeasureScope.After;v.Plot.Window(0,w.Count);WaitPhase(v,"-86.40");
             Check(v.Plot.Selected.Last==w.Count-1,"After T ends at last sample");
-            v.Plot.ResetView();v.Plot.A=t+30;v.Plot.B=t+180;
+            v.Plot.ResetView();
             v.Scope=MeasureScope.Between;Application.DoEvents();
+            ClickSample(v.Plot,t+30,MouseButtons.Left);
+            ClickSample(v.Plot,t+180,MouseButtons.Right);
+            var line=v.Controls.OfType<TableLayoutPanel>().Single().Controls.OfType<Label>()
+                .Single(label=>label.Text.Contains("[0x")).Text;
+            Check(v.Plot.A==t+30 && v.Plot.B==t+180 && line.Contains("60 ns") &&
+                  line.Contains("360 ns") && line.Contains("300 ns") &&
+                  v.BoundsText.StartsWith("60 ns") && v.BoundsText.Contains("360 ns"),
+                  "Cursor times and A-B measurement bounds: "+line+" / "+v.BoundsText);
+            Console.WriteLine("PASS: left and right click handlers, cursor times and measured window");
             Check(v.Plot.Selected.Count==151 && v.Plot.Selected.Phase.Pairs==3,"Selected 3 pulses");
             Shot(v,"scope-ab.png");
             v.Pair(1,0);WaitPhase(v,"(86.40");
